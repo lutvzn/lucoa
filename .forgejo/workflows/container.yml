@@ -3,7 +3,7 @@ name: Container
 # Forgejo Actions twin of .github/workflows/container.yml; logic is in ci/*.sh.
 # Needs an x86_64 runner registered with the label `lucoa-host:host` (jobs run
 # directly on the host) that has docker or rootless podman, git, curl, node,
-# python3, and OpenSSH clients (ssh, ssh-keygen, sftp). See README.md.
+# and python3. See docs/build-and-ci.md.
 #
 # No pull_request trigger: a host runner has no isolation, so code from
 # unreviewed pull requests must not run on it. Pushes require repo write access.
@@ -31,7 +31,7 @@ jobs:
         run: sh ci/lint.sh
       - name: Build image
         run: sh ci/build.sh "lucoa:ci-${{ forgejo.run_id }}"
-      - name: Smoke and SSH tests
+      - name: Smoke tests
         run: sh ci/test.sh "lucoa:ci-${{ forgejo.run_id }}"
       - name: Vulnerability scan and SBOM
         run: sh ci/scan.sh "lucoa:ci-${{ forgejo.run_id }}"

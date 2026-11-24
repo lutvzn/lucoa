@@ -43,7 +43,7 @@ jobs:
         run: sh ci/lint.sh
       - name: Build image
         run: sh ci/build.sh "lucoa:publish-${{ forgejo.run_id }}"
-      - name: Smoke and SSH tests
+      - name: Smoke tests
         run: sh ci/test.sh "lucoa:publish-${{ forgejo.run_id }}"
       - name: Vulnerability scan and SBOM
         run: sh ci/scan.sh "lucoa:publish-${{ forgejo.run_id }}"
