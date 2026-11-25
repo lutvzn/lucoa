@@ -3,11 +3,11 @@
 //
 //   node ci/bump-versions.mjs                 # report only (default)
 //   node ci/bump-versions.mjs --write         # rewrite pins in place
-//   node ci/bump-versions.mjs --only bun,uv   # limit to some components
+//   node ci/bump-versions.mjs --only uv,hermes   # limit to some components
 //   node ci/bump-versions.mjs --min-age-days 7
 //   node ci/bump-versions.mjs --fail-on-updates   # exit 2 when updates exist
 //
-// Components: bun uv herdr-core ovis agents base-image ci-tools actions
+// Components: uv rtk hermes base-image ci-tools actions
 // Releases newer than --min-age-days (default 14) are skipped as a basic
 // supply-chain precaution. Nothing is built or tested here: after --write,
 // rebuild and run both smoke suites (ci/build.sh, ci/test.sh) before merging.
@@ -15,7 +15,6 @@
 // Set LUCOA_GITHUB_API_TOKEN to avoid GitHub's anonymous rate limit. GITHUB_TOKEN
 // is deliberately ignored: on Forgejo it is a Forgejo credential.
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, appendFileSync, readdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,10 +43,6 @@ function github(path) {
   const headers = { accept: 'application/vnd.github+json' };
   if (process.env.LUCOA_GITHUB_API_TOKEN) headers.authorization = `Bearer ${process.env.LUCOA_GITHUB_API_TOKEN}`;
   return json(`https://api.github.com/${path}`, headers);
-}
-async function sha256Of(url) {
-  const body = Buffer.from(await (await http(url)).arrayBuffer());
-  return createHash('sha256').update(body).digest('hex');
 }
 const old = (date) => Date.parse(date) <= cutoff;
 
@@ -95,7 +90,7 @@ function record(component, current, latest, apply) {
     : current !== latest;
   if (!changed) latest = current;
   results.push({ component, current, latest, changed });
-  // Apply callbacks may be async (the Ovis tarball checksum).
+  // Apply callbacks may be async.
   if (changed && write) pendingWrites.push(Promise.resolve(apply()));
 }
 
@@ -104,16 +99,6 @@ const versions = new EnvFile('build/versions.env');
 const tools = new EnvFile('ci/tools.env');
 
 const components = {
-  async bun() {
-    const release = await githubRelease('oven-sh/bun', /^bun-v\d+\.\d+\.\d+$/);
-    const version = release.tag_name.replace(/^bun-v/, '');
-    record('bun', versions.get('BUN_VERSION'), version, () => {
-      versions.set('BUN_VERSION', version);
-      versions.set('BUN_X64_SHA256', assetDigest(release, 'bun-linux-x64-baseline.zip'));
-      versions.set('BUN_ARM64_SHA256', assetDigest(release, 'bun-linux-aarch64.zip'));
-    });
-  },
-
   async uv() {
     const release = await githubRelease('astral-sh/uv');
     const version = release.tag_name;
@@ -124,77 +109,35 @@ const components = {
     });
   },
 
-  async 'herdr-core'() {
-    const manifest = await json('https://releases.herdr.dev/core/latest.json');
-    // Ovis's herdr-core adapter speaks protocol generation 1.
-    if (manifest.generation !== 1) {
-      throw new Error(`herdr-core ${manifest.version} uses protocol generation ${manifest.generation}; check Ovis compatibility by hand`);
-    }
-    const x64 = manifest.targets['linux-x86_64'];
-    const published = (await http(x64.url, { method: 'HEAD' })).headers.get('last-modified');
-    const current = versions.get('HC_VERSION');
-    if (published && !old(published) && manifest.version !== current) {
-      results.push({ component: 'herdr-core', current, latest: `${manifest.version} (too new, skipped)`, changed: false });
-      return;
-    }
-    record('herdr-core', current, manifest.version, () => {
-      versions.set('HC_VERSION', manifest.version);
-      versions.set('HC_X64_SHA256', x64.sha256);
-      versions.set('HC_ARM64_SHA256', manifest.targets['linux-aarch64'].sha256);
+  async rtk() {
+    const release = await githubRelease('rtk-ai/rtk');
+    const version = release.tag_name.replace(/^v/, '');
+    record('rtk', versions.get('RTK_VERSION'), version, () => {
+      versions.set('RTK_VERSION', version);
+      versions.set('RTK_X64_SHA256', assetDigest(release, 'rtk-x86_64-unknown-linux-musl.tar.gz'));
+      versions.set('RTK_ARM64_SHA256', assetDigest(release, 'rtk-aarch64-unknown-linux-musl.tar.gz'));
     });
   },
 
-  async ovis() {
-    const release = await githubRelease('devswha/ovis');
-    const version = release.tag_name.replace(/^v/, '');
-    const current = versions.get('OVIS_VERSION');
-    let note = '';
-    if (version !== current) {
-      const revision = lsRemoteTag('https://github.com/devswha/ovis', release.tag_name);
-      const pkg = await json(`https://raw.githubusercontent.com/devswha/ovis/${revision}/package.json`);
-      const bun = (pkg.packageManager ?? '').replace(/^bun@/, '');
-      if (bun && bun !== versions.get('BUN_VERSION')) note = ` (declares bun ${bun})`;
-      record('ovis', current, version, () => {
-        versions.set('OVIS_VERSION', version);
-        versions.set('OVIS_REVISION', revision);
-        return sha256Of(`https://codeload.github.com/devswha/ovis/tar.gz/${revision}`)
-          .then((sum) => versions.set('OVIS_SHA256', sum));
-      });
-      if (results.at(-1).changed) results.at(-1).latest += note;
-    } else {
-      record('ovis', current, version, () => {});
-    }
-  },
-
-  async agents() {
-    const pkgPath = join(root, 'build/agents/package.json');
-    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
-    let changed = false;
-    for (const name of Object.keys(pkg.dependencies)) {
-      const doc = await json(`https://registry.npmjs.org/${name.replace('/', '%2f')}`);
-      const latest = doc['dist-tags'].latest;
-      const candidates = Object.keys(doc.time)
-        .filter((v) => /^\d+\.\d+\.\d+$/.test(v) && old(doc.time[v]) && !doc.versions[v]?.deprecated)
-        .sort(compareSemver);
-      const pick = candidates.filter((v) => compareSemver(v, latest) <= 0).at(-1);
-      if (!pick) continue;
-      record(name, pkg.dependencies[name], pick, () => { pkg.dependencies[name] = pick; changed = true; });
-    }
-    if (changed) {
-      writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
-      // Lockfile only: no install scripts run on the maintainer's machine.
-      execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'],
-        { cwd: join(root, 'build/agents'), stdio: 'inherit' });
-    }
+  // Hermes Agent: the release tag and its commit (build/fetch-hermes.sh checks
+  // that the tag names the commit).
+  async hermes() {
+    const release = await githubRelease('NousResearch/hermes-agent', /^v\d{1,3}\.\d+\.\d+$/);
+    const version = release.tag_name.slice(1);
+    record('hermes-agent', versions.get('HERMES_VERSION'), version, async () => {
+      const commit = lsRemoteTag('https://github.com/NousResearch/hermes-agent', release.tag_name);
+      versions.set('HERMES_VERSION', version);
+      versions.set('HERMES_COMMIT', commit);
+    });
   },
 
   async 'base-image'() {
     const dockerfile = join(root, 'Dockerfile');
     let text = readFileSync(dockerfile, 'utf8');
-    const m = text.match(/^FROM docker\.io\/library\/fedora:(45)@(sha256:[0-9a-f]{64})/m);
-    if (!m) throw new Error('Dockerfile: digest-pinned fedora:45 FROM line not found');
-    const { token } = await json('https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/fedora:pull');
-    const response = await http(`https://registry-1.docker.io/v2/library/fedora/manifests/${m[1]}`, {
+    const m = text.match(/^FROM docker\.io\/library\/debian:(trixie-slim)@(sha256:[0-9a-f]{64})/m);
+    if (!m) throw new Error('Dockerfile: digest-pinned debian:trixie-slim FROM line not found');
+    const { token } = await json('https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/debian:pull');
+    const response = await http(`https://registry-1.docker.io/v2/library/debian/manifests/${m[1]}`, {
       method: 'HEAD',
       headers: {
         authorization: `Bearer ${token}`,
@@ -203,7 +146,7 @@ const components = {
     });
     const digest = response.headers.get('docker-content-digest');
     if (!digest?.startsWith('sha256:')) throw new Error('Docker Hub did not return an index digest');
-    record(`fedora:${m[1]}`, m[2].slice(0, 19), digest.slice(0, 19), () => {
+    record(`debian:${m[1]}`, m[2].slice(0, 19), digest.slice(0, 19), () => {
       const today = new Date().toISOString().slice(0, 10);
       text = text.replace(m[2], digest).replace(/(reviewed )\d{4}-\d{2}-\d{2}/, `$1${today}`);
       writeFileSync(dockerfile, text);

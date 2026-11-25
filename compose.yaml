@@ -9,18 +9,16 @@ services:
     security_opt:
       - no-new-privileges:true
     ports:
-      # Interface binding is NOT a source-subnet firewall. See README.md.
-      # Honor the old setting so existing loopback-only .env files stay local.
-      - "${LUCOA_BIND_IP:-0.0.0.0}:7317:7317"
-      # Key-only SSH uses all host IPv4 interfaces, independently of the browser binding.
-      - "0.0.0.0:2222:2222"
-    environment:
-      LUCOA_SSH_ENABLED: "${LUCOA_SSH_ENABLED:-1}"
-      LUCOA_SSH_AUTHORIZED_KEYS: "${LUCOA_SSH_AUTHORIZED_KEYS:-}"
-      OVIS_RUNTIME: herdr-core
-      OVIS_TOKEN: "${OVIS_TOKEN:?Set OVIS_TOKEN in a private .env file or the shell}"
-      OVIS_AUTO_UPDATE: "0"
-      OVIS_TELEMETRY: "0"
+      # Hermes dashboard, the only way in (plain HTTP; sign in as lutvzn with
+      # the password named in the logs). Interface binding is NOT a
+      # source-subnet firewall: restrict who can reach it at the host/network.
+      # See README.md.
+      - "0.0.0.0:8787:8787"
+    # Optional runtime settings (dashboard credentials, provider keys); see
+    # .env.example. Compose also reads .env for LUCOA_IMAGE.
+    env_file:
+      - path: .env
+        required: false
     volumes:
       # Installations live in /opt/lucoa, not in these persistent mounts.
       - home:/home/lutvzn

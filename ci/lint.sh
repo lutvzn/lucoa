@@ -6,16 +6,17 @@ cd "$(dirname "$0")/.."
 . ci/lib.sh
 ci_bin
 
-bash_scripts="scripts/services.sh tests/http.sh tests/soak.sh"
-shell_scripts="build/install-upstream.sh build/install-fnm.sh scripts/entrypoint.sh scripts/ssh-shell.sh scripts/healthcheck.sh
-tests/smoke.sh tests/ssh.sh tests/podman-remote.sh ci/lib.sh ci/install-tools.sh ci/lint.sh ci/build.sh
+bash_scripts="tests/soak.sh scripts/supervise.sh"
+shell_scripts="build/install-uv.sh build/install-rtk.sh build/fetch-hermes.sh
+scripts/entrypoint.sh scripts/healthcheck.sh scripts/dashboard-auth.sh scripts/seed-plugins.sh
+tests/smoke.sh ci/lib.sh ci/install-tools.sh ci/lint.sh ci/build.sh
 ci/test.sh ci/scan.sh ci/publish.sh"
 js_scripts="ci/bump-versions.mjs"
 
 for script in $shell_scripts; do sh -n "$script"; done
 for script in $js_scripts; do node --check "$script"; done
 for script in $bash_scripts; do bash -n "$script"; done
-python3 -I -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' tests/python.py
+python3 -I -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' tests/python.py tests/dashboard.py build/hermes-sitecustomize.py
 note 'syntax checks passed'
 
 command -v shellcheck >/dev/null || fail 'shellcheck not installed; run sh ci/install-tools.sh shellcheck'

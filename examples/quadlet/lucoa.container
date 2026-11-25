@@ -1,18 +1,18 @@
 # Rootless installation: ~/.config/containers/systemd/lucoa.container
 # See README.md before starting; do not run alongside another lucoa deployment.
 [Unit]
-Description=lucoa Ovis coding-agent server
+Description=lucoa personal agent container (Hermes Agent)
 
 [Container]
 Image=ghcr.io/lutvzn/lucoa:latest
 Pull=missing
 ContainerName=lucoa
 EnvironmentFile=%h/.config/lucoa/lucoa.env
-# All host IPv4 interfaces by default. Edit these bindings and configure the
-# host firewall to control access; interface binding is not a source allowlist.
-PublishPort=0.0.0.0:7317:7317
-# Key-only SSH as node; provision authorized_keys before connecting.
-PublishPort=0.0.0.0:2222:2222
+# Hermes dashboard over plain HTTP, the only way in; sign in as lutvzn with the
+# password whose file `journalctl --user -u lucoa.service` names on first start.
+# Edit the binding and configure the host firewall to control access; interface
+# binding is not a source allowlist.
+PublishPort=0.0.0.0:8787:8787
 Volume=lucoa-home:/home/lutvzn
 Volume=lucoa-workspace:/workspace
 RunInit=true

@@ -1,29 +1,33 @@
 ## Project overview
 
-**lucoa** is an always-on container for using coding agents from a browser through **Ovis** (https://ovis.sh). It bundles:
+**lucoa** is a personal, always-on container for **Hermes Agent** (NousResearch/hermes-agent, MIT). It bundles:
 
-- Ovis
-- herdr-core
-- Claude Code
-- pi agent
+- Hermes Agent in `/opt/hermes`, built the way its official image is built, with its own pinned toolchain (Python 3.14, Node.js, ripgrep, FFmpeg, uv)
+- Tools for Hermes's commands: git, ssh client, ripgrep, jq, Python 3, uv, rtk (with rtk's Hermes plugin, `rtk-rewrite`)
 
-The image must use a digest-pinned **`fedora:45`** (Fedora 45, glibc) base, switched from `node:26-trixie-slim` at the user's request on 2026-11-13 (previously `node:26-alpine` on 2026-11-04). Its default workload is the Ovis server with **`OVIS_RUNTIME=herdr-core`**, running continuously as a non-root user. An interactive shell is an optional command override, not the default workload.
+**The Hermes dashboard is the only way in** (plus any messaging platforms the owner connects to the gateway). On 2026-11-24 the user tested Pi Pocket, found it did not suit their use case, and asked to remove everything related to pi and make Hermes the main agent. They chose the dashboard plus gateway workload and asked to keep rtk and drop donsetch. Removed: Pi Pocket, pi, pi-durable, the Pi Pocket RTK drop-in, `seed-plugins.mjs`, donsetch, fnm/Node, and the Pi tests and docs. Do not reintroduce them without the user's agreement.
+
+Earlier the same day the user asked to remove direct SSH access: Dropbear, SFTP, Claude Code, the `pi` command and the pi plugins. Do not reintroduce SSH, another login or terminal service, or another browser UI without the user's agreement. Hermes's OpenAI-compatible API server stays off.
+
+On 2026-11-24 the user also asked to build Hermes the way the official image does, to drop Chromium, and to move to Debian trixie-slim. The image has no browser, so Hermes's browser tools are unavailable unless the owner connects a remote one. Do not add Chromium or another browser back without the user's agreement.
+
+Ovis, herdr-core, Bun, and podman-remote were removed at the user's request on 2026-11-24. Do not reintroduce them or another session-persistence layer (such as tmux) without the user's agreement.
+
+The image must use a digest-pinned **`debian:trixie-slim`** (Debian 13, glibc) base, switched from `fedora:45` at the user's request on 2026-11-24 (earlier: `node:26-trixie-slim` to `fedora:45` on 2026-11-13, and away from `node:26-alpine` on 2026-11-04). Its default workload is the **Hermes dashboard** on port 8787 plus the **Hermes gateway** (cron and messaging, no inbound port), in the foreground under `scripts/supervise.sh` as a non-root user. An interactive shell is an optional command override (or `podman exec` from the host), not the default workload.
 
 ## Container requirements
 
-- Keep the image minimal and compatible with Fedora and glibc. Install OS packages with `dnf -y install --setopt=install_weak_deps=False` and clean the dnf caches in the same layer. Node 26 comes from the checksum-pinned official tarball (Fedora does not ship it).
-- Include Ovis and all three agent/runtime tools. Make agent/runtime executables available on `PATH` to both Ovis and interactive shells.
-- Run Ovis in the foreground under a signal-safe launch strategy; leave container restart policy to the container engine.
-- Persist Ovis state, agent configuration/authentication, herdr-core state, and workspaces in appropriate user-writable mounts. Persistent files do not preserve live processes across container restarts.
-- Require authentication for network-accessible browser control. Never expose an ungated terminal service; document HTTPS and safe host port binding.
-- Use the existing external **Traefik** HTTPS reverse proxy for primary browser access. The deployment host's LAN IP is **`10.0.0.50`**. Per the user's updated preference, new deployment examples default to **`0.0.0.0:7317:7317`** and **`0.0.0.0:2222:2222`**; users choose narrower bindings in run commands, Compose, or Quadlet and enforce source restrictions with host/network ingress rules. Do not configure firewall rules inside the container. Port 2222 runs Dropbear as the non-root `lutvzn` user (UID/GID 5997) with public-key-only authentication; users must provision `~/.ssh/authorized_keys`. Password/root login and forwarding are disabled. SSH host keys persist under `/home/lutvzn/.ssh`. This default change does not authorize changing the live deployment's loopback binding or private `.env`.
-- Keep Ovis authentication enabled on the direct LAN path, not just at the proxy. Document that plain HTTP testing does not encrypt tokens or terminal traffic.
-- **Prefer rootless solutions** (relaxed from a strict no-root rule at the user's request on 2026-11-06). The default workload still runs as the dedicated unprivileged `node` user, and the final image keeps an explicit non-root `USER`. Choose tools, packages, and designs that work unprivileged whenever a rootless option exists.
+- Keep the image minimal and compatible with Debian and glibc. Install OS packages with `apt-get install -y --no-install-recommends` and remove the apt lists and caches in the same layer. Hermes's toolchain comes from its own `pm/lock.json` (SHA-256 checked) and its dependencies from `uv.lock` and `pnpm-lock.yaml`; build tools such as pnpm stay in throwaway stages.
+- Include Hermes Agent and make `hermes` and the tools available on `PATH` to Hermes's commands and command overrides.
+- Run the Hermes dashboard and gateway in the foreground (`CMD ["serve"]` via `scripts/entrypoint.sh` and `scripts/supervise.sh`) as the non-root `lutvzn` user (UID/GID 5997); the container exits 0 on SIGTERM and 1 if either exits by itself. Leave container restart policy to the container engine.
+- Persist the Hermes home (`~/.hermes`: config, provider keys, sessions, memories, skills, cron), lucoa's state (`~/.local/state/lucoa`), and workspaces in user-writable mounts. Persistent files do not preserve live processes across container restarts; a Hermes turn in progress ends.
+- Never expose an unauthenticated service. The dashboard requires its username/password sign-in (lucoa generates one on first start unless the owner set their own); never pass `--insecure`, enable the API server unauthenticated, or bake a password, hash, or signing secret into the image.
+- The deployment host's LAN IP is **`10.0.0.50`**. New deployment examples default to **`0.0.0.0:8787:8787`**; users choose narrower bindings in run commands, Compose, or Quadlet and enforce source restrictions with host/network ingress rules. Do not configure firewall rules inside the container. This default does not authorize changing the live deployment's bindings or private `.env`.
+- **Prefer rootless solutions** (relaxed from a strict no-root rule at the user's request on 2026-11-06). The default workload still runs as the dedicated unprivileged `lutvzn` user, and the final image keeps an explicit non-root `USER`. Choose tools, packages, and designs that work unprivileged whenever a rootless option exists.
 - Root inside the container is no longer forbidden outright. Use it only when a task has no reasonable rootless alternative, keep it opt-in rather than the default workload, and document why. Never require privileged container mode, root-owned services, or added capabilities for normal operation.
 - Install agent packages and their writable state in locations accessible to the non-root user. Do not rely on root's home directory or root-only package locations.
 - Avoid privilege-escalation utilities (`sudo`, `doas`, setuid helpers) by default. Adding one needs a documented reason and the user's agreement.
 - Prefer limiting root during image construction to build-time setup.
-- Container builds from inside lucoa use the bundled **podman-remote** client against an operator-mounted host Podman API socket (prefer a rootless host service). That socket grants full control of the host account's Podman, so it is opt-in, documented, and never mounted into the live deployment without approval.
 - Ensure the runtime user's home, workspace, caches, and configuration directories are writable by that user.
 - Never bake credentials, API keys, tokens, or private configuration into image layers. Supply secrets at runtime.
 
@@ -32,19 +36,40 @@ The image must use a digest-pinned **`fedora:45`** (Fedora 45, glibc) base, swit
 The project is **lucoa**. Source, images, the Compose service, paths, and test settings
 use `lucoa` / `LUCOA`. Do not rotate credentials or change a live port binding without approval.
 
-## Current state (2026-11-13)
+## Current state (2026-11-24)
 
-- Base: digest-pinned `fedora:45`, glibc, amd64 builds only.
+- Base: digest-pinned `debian:trixie-slim`, glibc, amd64 builds only.
 - Runtime user: `lutvzn` (UID/GID 5997), home `/home/lutvzn`. No other account.
-- Node 26.13.0 is managed by fnm (`FNM_DIR=/opt/lucoa/fnm`). fnm 1.39.0 is pinned by checksum.
-- Default workload: Ovis with `OVIS_RUNTIME=herdr-core`, supervised with Dropbear SSH by `scripts/services.sh`.
-- Shell and Python tooling only in the image: `scripts/`, `tests/*.sh`, `tests/python.py`. Node is still present for Claude Code and pi.
+- Agent: Hermes Agent 0.23.4, commit `8fc0374…` (`build/versions.env`: version and commit). The Dockerfile follows upstream's Dockerfile at that commit (see `docs/build-and-ci.md#hermes-build`):
+  - `build/fetch-hermes.sh` fetches the commit, checks the tag, writes `install-stamp.json` with Hermes's `write_install_stamp.py`, then deletes `.git` and what upstream's `.dockerignore` excludes;
+  - `pm` installs uv, Node/npm, FFmpeg and ripgrep into `/opt/hermes/tools` (no Chromium);
+  - `pm.build_env --sealed` builds `/opt/hermes/.venv` with extras `all`, `messaging`, `anthropic`, `documents`;
+  - the TUI and dashboard are built in a throwaway stage;
+  - `docker.build_agent` assembles the tree; `.install_method` = `docker` and `/etc/hermes/image-provenance.json` (image `lucoa`) make `hermes update` refuse.
+  - Skipped from upstream: s6-overlay and its root start, Chromium, the SQLite rebuild, the desktop Webapp, the Photon iMessage sidecar, tmux, docker-cli, compilers.
+- `/opt/hermes` is root-owned and not writable by lutvzn. `HERMES_RUNTIME_DIR=/opt/hermes/tools`; `/usr/local/bin/{hermes,python3,node,npm,npx,ffmpeg,ffprobe,rg}` link into it, as upstream does (the sealed venv's interpreter is `/usr/local/bin/python3`). Debian's python3 is only in the build stages. uv 0.13.9 and rtk 1.2.1 are pinned by checksum in `/opt/lucoa`.
+- `build/hermes-sitecustomize.py` (in the venv's site-packages) makes `shutil` skip the `security.selinux` xattr. Otherwise the bundled skills Hermes copies into `~/.hermes/skills` keep the first container's private MCS label, and the next container on SELinux hosts cannot read them.
+- `HERMES_HOME=/home/lutvzn/.hermes` holds only user data and extras Hermes installs on first use (Matrix's `matrix` extra is one: it lands in `~/.hermes/installs/` and needs one restart). `/opt/data` (the official image's Hermes home) is a root-owned link to it, so data moved from the official image keeps its `/opt/data` paths.
+- Default workload: `supervise.sh` runs `hermes dashboard --host 0.0.0.0 --port 8787 --no-open` and `hermes gateway run` from `/workspace`. The gateway's only listener is a shutdown-watchdog socket on 127.0.0.1. The health check requires port 8787. `/api/status` is public by Hermes's design. No SSH server, SFTP, Claude Code, pi or Pi Pocket is in the image; leftover `LUCOA_SSH_*` settings are ignored with a warning.
+- Dashboard sign-in (`scripts/dashboard-auth.sh`): the owner's own sign-in wins (`HERMES_DASHBOARD_BASIC_AUTH_PASSWORD`/`_PASSWORD_HASH`, OAuth or session token in the environment or `~/.hermes/.env`, or a password/hash under `dashboard.basic_auth` in `config.yaml`). Otherwise lucoa generates user `lutvzn` and a random password into `~/.local/state/lucoa/dashboard-password`, and the scrypt hash (made by `hermes dashboard password` in a scratch home) plus a signing secret into `dashboard-auth.env` (both 0600). `supervise.sh` passes those to the dashboard process only. They stay out of `config.yaml` because the signed-in dashboard returns `config.yaml` at `/api/config`. The log names the file, never the password; tests never print it.
+- rtk plugin: `scripts/seed-plugins.sh` copies rtk's Hermes plugin (`rtk init --agent hermes`, a `pre_tool_call` hook rewriting `terminal` commands) from `/opt/lucoa/plugins/rtk-rewrite` into `~/.hermes/plugins/`, leaving an edited or deleted copy alone. It stays off until the owner runs `hermes plugins enable rtk-rewrite`.
+- Image size is about 1.8 GB (was 3.9 GB on Fedora with Chromium): `/opt/hermes` 1.5 GB (tool store 1.0 GB, of which FFmpeg 438 MB, Python 250 MB, Node 226 MB; venv 359 MB), Debian `/usr` 186 MB, `/opt/lucoa` 53 MB.
+- Shell and Python tests: `scripts/`, `tests/smoke.sh`, `tests/soak.sh`, `tests/python.py`, `tests/dashboard.py`. `ci/bump-versions.mjs` tracks uv, rtk, Hermes (semver tags only; Hermes also has calendar tags), the base image, CI tools and actions.
 - Host-side admin (builder account, Quadlet CLI) is in the sibling repository `../lucoa-host`.
-- Docs: `README.md` (setup), `docs/` (SSH, agents, podman-remote, operations, build/CI, testing).
-- Live deployments: nothing in this repository changed the running `lucoa` Quadlet service.
-  Do not redeploy it, re-own its volumes, rotate its token or change its loopback binding without approval.
-- Not verified: arm64, hosted CI, graphical browser rendering, real provider logins, Quadlet boot,
-  the dotfiles bootstrap, and long soak runs.
+- Docs: `README.md` (setup), `docs/` (Hermes, Python, operations, build/CI, testing).
+- Live deployment: migrated with the user's approval on 2026-11-24. The Quadlet at
+  `~/.config/containers/systemd/lucoa/lucoa.container` runs the local build `localhost/lucoa:live` (no `AutoUpdate`;
+  GHCR has no Hermes image yet). Traefik routes `https://lucoa.lct.st` to port 8787; host ports are
+  `9561`→8787 and `10000-10019`. Its `.env` holds only `HERMES_DASHBOARD_PUBLIC_URL=https://lucoa.lct.st`. It is on `traefik.network`, shared with
+  nearly every container on the host, so it reaches them by name. The user declined joining `spiderwarden.network`
+  (2026-11-24; they plan to remove SpiderWarden): do not add it. bitmagnet/gluetun (pasta) is reached at
+  `host.containers.internal:9431-9432`. Pre-migration unit, `.env` and home archive are in
+  `~/.local/share/containers/lucoa/pre-pocket-20261124/`. Quadlet scans `~/.config/containers/systemd`
+  recursively: never leave a copy of a `.container` file anywhere under it. Do not rotate credentials or
+  change bindings without approval.
+- Moved to the Hermes image at the user's request on 2026-11-24: `localhost/lucoa:live` is the Debian Hermes build, the `9562`→2222 publish and the `LUCOA_SSH_*`/`PI_POCKET_*` lines are gone. Rollback image `localhost/lucoa:live-ssh-20261124`; the previous unit, `.env` and a home archive are in `~/.local/share/containers/lucoa/pre-hermes-20261124/`. The old home's pi, Pi Pocket, Claude and SSH files were left in place. Verified: healthy, both Hermes processes stay up, `https://lucoa.lct.st` serves the sign-in and refuses anonymous API requests, the generated password signs in. Rebuild with `sh ci/build.sh localhost/lucoa:live`, then `systemctl --user restart lucoa`.
+- Replaced the official-image `hermes` Quadlet at the user's request on 2026-11-24 (one container: lucoa). Its unit and `.env` were moved out of the Quadlet tree to `~/.local/share/containers/lucoa/pre-merge-20261124/hermes-unit/`; its data dir `~/.local/share/containers/hermes` (Hermes 0.23.3) was copied, not moved, into lucoa's `~/.hermes` (without `.cache`, `tmp`, `home/`, sockets and locks; the old `home/`'s `.config`, `.local`, `.cua-driver` went into lucoa's home). The old `installs/` venv was set aside to `pre-merge-20261124/old-image-installs-*` (it made Hermes report the venv out of sync); Hermes reinstalled the `matrix` extra. The Codex login from the user's test session that evening (test home kept at `pre-merge-20261124/hermes-lucoa-test`) replaced the old one, which had been failing to refresh since 2026-11-23. The user chose to drop the API server: `API_SERVER_*` are commented out in `~/.hermes/.env`, `9151` is no longer published, and `https://hermes.lct.st` redirects to `https://lucoa.lct.st` (Traefik labels on the lucoa unit; the name has no DNS record on the host's resolver). The unit gained `Wants/After=lightpanda.service` and the old read-only mounts `/home/lutvzn/Projects` and `/home/lutvzn/.config/containers/systemd`. The backup plan (`backup/capture-plan.json`, `services.tsv`) now captures `lucoa.service` offline instead of `hermes`. Verified: healthy; Matrix logged in, E2EE with cross-signing, 12 rooms; email IMAP/SMTP pass; Hindsight provider active, `hindsight:8888` healthy with the `hermes` bank; camofox and searxng reachable; the `/opt/data` rtk hook registers; `hermes auth list` shows the Codex login; backup tests and `capture_all.py --dry-run` pass. Rollback: stop lucoa, move `hermes-unit/hermes.container` and `.env` back to `~/.config/containers/systemd/hermes/`, daemon-reload, start `hermes.service`.
+- Not verified: a real provider and model turn (Codex refresh, Hindsight recall and retain, Matrix and email replies), the rtk hook and plugin in a live turn, cron jobs firing under lucoa, the camofox and homeassistant plugin tools, the dashboard behind Traefik or from other LAN devices, the interactive TUI past its first-run setup prompt, arm64, hosted CI, Quadlet boot, the dotfiles bootstrap, long soak runs.
 - Full dated handoff history: `docs/history/AGENTS-handoff-2026-11.md` and `docs/history/PLAN-2026-11.md`.
 
 ## Development guidelines
@@ -59,12 +84,12 @@ use `lucoa` / `LUCOA`. Do not rotate credentials or change a live port binding w
 
 When changing the image or installation scripts:
 
-1. Build the image using the digest-pinned `fedora:45` base.
+1. Build the image using the digest-pinned `debian:trixie-slim` base.
 2. Confirm the default runtime user is not root (`id -u` must not return `0`).
-3. Confirm Ovis starts with `OVIS_RUNTIME=herdr-core` as the default user and that herdr-core, Claude Code, and pi agent are available to it.
-4. Validate HTTP readiness, browser/WebSocket terminal access, and rejection of unauthorized terminal/API access without exposing credentials.
+3. Confirm Hermes starts as the default user, refuses to start as root, and that the dashboard refuses anonymous and wrong-credential requests without exposing the password, its hash, or the signing secret.
+4. Confirm no SSH server, SFTP server, or other login service is present or listening.
 5. Confirm configuration, cache, and workspace writes work without root privileges.
 6. Confirm normal operation does not require privilege escalation or privileged container mode.
-7. Verify shutdown, restart, state persistence, and continued operation after a browser disconnect.
+7. Verify shutdown, restart, and state persistence.
 
 Report any checks that could not be run rather than claiming they passed.

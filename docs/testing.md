@@ -8,29 +8,52 @@ sh tests/smoke.sh lucoa:local
 # Rootless Podman:
 CONTAINER_ENGINE=podman sh tests/smoke.sh localhost/lucoa:local
 
-# SSH/SFTP integration (requires host ssh, ssh-keygen, and sftp):
-CONTAINER_ENGINE=podman sh tests/ssh.sh localhost/lucoa:local
-# Docker: sh tests/ssh.sh lucoa:local
-
-# podman-remote via a temporary host API service (rootless Podman host only):
-sh tests/podman-remote.sh localhost/lucoa:local
-
 # Optional bounded readiness soak (seconds, maximum 86400):
 LUCOA_SOAK_SECONDS=60 CONTAINER_ENGINE=podman sh tests/smoke.sh localhost/lucoa:local
 ```
 
-The main smoke suite creates disposable volumes and an ephemeral token, publishes
-no ports, and checks non-root tools, authentication, core-backed workspaces,
-WebSocket I/O/reconnect, file persistence, and shutdown. The SSH suite additionally
-publishes an ephemeral **loopback-only test port**, generates disposable keys,
-and checks key login, denied authentication, PTY access, SFTP transfer, `hc connect` RPC,
-disconnect continuity, host-key persistence, and service failure propagation.
-Neither suite modifies Traefik or the firewall.
+The main smoke suite creates disposable volumes, publishes no ports, and checks
+the following:
+
+- non-root tools;
+- the Debian base, and the Hermes pin as recorded in the install stamp;
+- that `/opt/hermes` holds build output only (no `.git`, tests, desktop app,
+  dev `node_modules` or uv cache), is root-owned and not writable by lutvzn,
+  and that the Hermes home holds no copy of it;
+- that no browser is present;
+- rtk's Hermes plugin: how it is placed, edited, deleted, and updated in the home, and its hook rewriting a `terminal` command;
+- that removed components are absent: SSH, SFTP, Claude Code, Pi Pocket, the `pi` command, donsetch, fnm, Ovis, herdr-core, Bun, podman-remote, and the official image's s6, docker-cli and compilers;
+- that an old `LUCOA_SSH_*` setting is ignored with a warning;
+- refusal to serve as root;
+- readiness, and that only port 8787 listens;
+- that both Hermes services run as `lutvzn`;
+- private directory and file modes;
+- file persistence;
+- clean shutdown, and exit status 1 when a service exits by itself;
+- backup/restore.
+
+For the dashboard it checks, from inside the container (`tests/dashboard.py`):
+
+- the generated sign-in: anonymous requests are redirected or get 401;
+- a wrong password or username gets 401, and the password signs in;
+- no response contains the password, its hash, or the signing secret;
+- the password is not in the container log;
+- the sign-in survives recreation unchanged.
+- the generated hash and secret reach the dashboard process only (not the
+  gateway) and are not written to `config.yaml`;
+- an owner-set sign-in (environment, `~/.hermes/.env`, or `config.yaml`) stops
+  lucoa from generating one;
+- Hermes uses the image's tool store, and the bundled skills Hermes copies into
+  the home stay readable by the next container.
+
+Test output never shows the password. The suite publishes no ports
+and does not modify the firewall.
 
 The CI scripts wrap the same checks: `sh ci/install-tools.sh && sh ci/lint.sh &&
 sh ci/build.sh lucoa:local && sh ci/test.sh lucoa:local && sh ci/scan.sh lucoa:local`.
 
-Rootless Podman execution has been verified. Docker/Compose execution, hosted CI,
-Quadlet runtime/boot startup, graphical-browser rendering, real provider login,
-LAN filtering, Traefik HTTPS, long-duration soak, and arm64 need further
-validation. See [`PLAN.md`](PLAN.md) for results and remaining work.
+Rootless Podman execution has been verified. A real model turn, messaging platforms, the dashboard from another device
+over the LAN or behind a proxy, Docker/Compose execution, hosted CI,
+Quadlet runtime/boot startup, real provider login, LAN filtering, long-duration
+soak, and arm64 need further validation. See [`PLAN.md`](../PLAN.md) for results
+and remaining work.

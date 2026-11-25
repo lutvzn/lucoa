@@ -13,42 +13,44 @@ set `LUCOA_IMAGE=lucoa:local` in `.env` after building and run
 `docker compose up -d --pull never`. For Quadlet, set
 `Image=localhost/lucoa:local` and `Pull=never`, then reload/restart the service.
 
-Local builds need access to the container registry, Fedora repositories, nodejs.org, npm,
-GitHub, and `releases.herdr.dev`, but never provider credentials.
+Local builds need access to the container registry, Debian repositories, GitHub,
+and the package sources Hermes's build uses (its pinned Python, Node.js, FFmpeg,
+ripgrep and uv downloads, PyPI, npm), but never provider credentials. The Hermes
+stages take several minutes.
 
 `sh ci/build.sh IMAGE` does the same with Docker or Podman (it adds
 `--format docker` for Podman) and refuses non-x86_64 hosts.
 
-### Extra Fedora packages
+### Extra Debian packages
 
 Add packages at build time, for example a compiler toolchain for Python native
 extensions:
 
 ```sh
-podman build --format docker --build-arg EXTRA_DNF_PACKAGES="gcc make" \
+podman build --format docker --build-arg EXTRA_APT_PACKAGES="gcc make" \
   -t localhost/lucoa:full .
-# Or: LUCOA_EXTRA_DNF_PACKAGES="gcc make" sh ci/build.sh localhost/lucoa:full
+# Or: LUCOA_EXTRA_APT_PACKAGES="gcc make" sh ci/build.sh localhost/lucoa:full
 ```
 
-Only Fedora package-name characters are accepted. Extra packages must work
+Only Debian package-name characters are accepted. Extra packages must work
 unprivileged: the build still strips every setuid/setgid bit, and the smoke
 suite still requires that no privilege-escalation tool is present.
 
 ### Keep pins current
 
-[`ci/bump-versions.mjs`](ci/bump-versions.mjs) checks every pin (Bun, uv,
-herdr-core, Ovis, the npm agents, the base image digest, CI tools, and
-workflow action SHAs) and can rewrite them with fresh checksums:
+[`ci/bump-versions.mjs`](../ci/bump-versions.mjs) checks every pin (uv, rtk, Hermes
+Agent, the base image digest, CI tools, and workflow action SHAs) and can
+rewrite them with fresh checksums:
 
 ```sh
 node ci/bump-versions.mjs                       # report only
 node ci/bump-versions.mjs --write               # update all pins
-node ci/bump-versions.mjs --write --only bun,agents
+node ci/bump-versions.mjs --write --only uv,hermes
 ```
 
-Releases younger than 14 days are skipped (`--min-age-days N`), pins are never
-downgraded, and herdr-core releases with a protocol generation other than 1 are
-refused. arm64 checksums are kept in step even though only amd64 is built.
+Releases younger than 14 days are skipped (`--min-age-days N`) and pins are
+never downgraded. For Hermes it records the release tag and its commit. The base
+image is the current `debian:trixie-slim` index digest. arm64 checksums are kept in step even though only amd64 is built.
 Nothing is built by the script: rebuild and run both test suites before
 committing new pins. Set `LUCOA_GITHUB_API_TOKEN` to avoid GitHub's anonymous
 API rate limit.
@@ -57,39 +59,45 @@ API rate limit.
 
 | Component | Pin |
 | --- | --- |
-| Base | `fedora:45`, digest pinned in `Dockerfile` |
-| fnm / Node | fnm 1.39.0; Node 26.13.0 under `FNM_DIR=/opt/lucoa/fnm`, tarball SHA-256 pinned in `build/versions.env` |
-| Ovis | 0.4.22, revision `a4ff0c942716602c43362f05c8511984e2bcae44` |
-| herdr-core (`hc`) | 0.1.17, protocol generation 1 |
-| Bun (glibc, x64 baseline) | 1.4.2 |
-| Claude Code (glibc native package) | 2.1.317 |
-| pi | `@earendil-works/pi-coding-agent` 1.5.0 |
-| Python 3 | Fedora package (3.15 series at this digest) |
-| Dropbear SSH | Fedora `dropbear` package; version follows its repository |
-| uv / uvx (glibc) | 0.13.7 |
-| SFTP | Fedora `openssh-server` sftp-server (`/usr/libexec/openssh/sftp-server`); sshd binary and units removed |
-| Extra CLI tools | Fedora `openssh-clients`, `jq`, `less`, `procps-ng` |
-| podman-remote (`podman`) | Fedora `podman-remote` (6.1 series), client only |
+| Base | `debian:trixie-slim` (Debian 13), digest pinned in `Dockerfile` |
+| Hermes Agent | 0.23.4 (Nous Research, MIT): release tag and commit pinned in `build/versions.env`, built into `/opt/hermes` (see below). Its toolchain (Python 3.14, Node.js, npm, FFmpeg, ripgrep, uv; pnpm at build time only) comes from its `pm/lock.json`, SHA-256 checked, and its Python and Node dependencies from `uv.lock` and `pnpm-lock.yaml`. See [hermes.md](hermes.md) |
+| Python 3 | Hermes's own Python 3.14 (from its `pm/lock.json`) as `python3`; Debian's python3 is used only in build stages |
+| uv / uvx (glibc) | 0.13.9 |
+| RTK | `rtk` 1.2.1, static musl build, SHA-256 pinned in `build/versions.env`; Apache-2.0 with a BUSL-1.1 engine (licenses in `/opt/lucoa/share/rtk`). Its Hermes plugin (`rtk-rewrite`) is generated at build time into `/opt/lucoa/plugins` |
+| Extra CLI tools | Hermes's ripgrep as `rg`; Debian `git`, `openssh-client` (client only; no SSH server), `jq`, `less`, `procps`, `curl`, `unzip`, `xz-utils` |
 
-### Node and fnm
+### Hermes build
 
-Node is managed by [fnm](https://github.com/Schniz/fnm), not installed system-wide.
-`FNM_DIR` is `/opt/lucoa/fnm`, and its `default` alias (Node 26.13.0) is on `PATH`
-for every shell and for Claude Code and pi. fnm 1.39 does not verify Node archives,
-so the image checks the pinned tarball itself before placing it in fnm's layout.
+The Dockerfile follows Hermes's own Dockerfile at the pinned commit, in
+throwaway stages; only `/opt/hermes` reaches the final image:
 
-Your dotfiles' fnm bootstrap works unchanged: it finds `/opt/lucoa/bin/fnm` and the
-existing Node 26 installation. Versions installed from inside a running container
-go under `/opt/lucoa` and are lost when the container is recreated; mount a volume
-at `FNM_DIR` if you need them to persist. fnm has no arm64 Linux build pinned here.
+1. `build/fetch-hermes.sh` fetches the pinned commit, checks that the release
+   tag names it, writes `install-stamp.json` with Hermes's
+   `scripts/write_install_stamp.py` (commit, version, `distribution: docker`,
+   `updateMechanism: external`), then deletes `.git` and everything upstream's
+   `.dockerignore` keeps out of its image.
+2. Hermes's `pm` installs its pinned uv, Node.js and npm, FFmpeg and ripgrep
+   into `/opt/hermes/tools`, and its worker environment into `pm-runtime`.
+   Chromium is not installed.
+3. `pm.build_env --sealed` builds `/opt/hermes/.venv` from `uv.lock` with the
+   extras `all`, `messaging`, `anthropic` and `documents`. The uv cache stays
+   in the stage.
+4. The terminal UI and dashboard are built with pnpm in their own stage; only
+   their output and a copy of TypeScript (for Hermes's TypeScript checks) are
+   kept.
+5. Hermes's `docker.build_agent` assembles the tree, then the build adds
+   `.install_method` (`docker`), `/etc/hermes/image-provenance.json` (so
+   `hermes update` says to pull a new image), and the SELinux
+   `sitecustomize.py` (see [hermes.md](hermes.md#hermes-home-and-runtime)),
+   and makes the tree root-owned and not group- or world-writable.
+
+Not taken from the official image: its s6-overlay supervisor and root start,
+Chromium, the SQLite rebuild (Hermes's Python bundles a new enough SQLite), the
+desktop Webapp, the iMessage sidecar, tmux, docker-cli and the compilers.
 
 Upstream archives are SHA-256 checked against [`build/versions.env`](build/versions.env).
-Agent dependencies use [`build/agents/package-lock.json`](build/agents/package-lock.json);
-Ovis uses its upstream Bun lockfile and patches. Fedora repositories are not
-snapshotted, so OS builds are not bit-for-bit reproducible.
-
-Bun builds the UI during image construction. Startup runs the production server,
-not Vite or a runtime frontend build.
+Debian repositories are not snapshotted, so OS builds are not bit-for-bit
+reproducible.
 
 ## CI and publishing (GitHub and Forgejo)
 
@@ -101,7 +109,7 @@ wrappers. Only **linux/amd64** is built, and the scripts refuse other runners.
 | `ci/install-tools.sh` | Checksum-pinned ShellCheck, hadolint, Trivy, cosign ([`ci/tools.env`](ci/tools.env)) into `.ci/bin` |
 | `ci/lint.sh` | Shell/JS/Python syntax, ShellCheck, hadolint ([`.hadolint.yaml`](.hadolint.yaml)) |
 | `ci/build.sh IMAGE` | Docker or Podman build with OCI labels |
-| `ci/test.sh IMAGE` | Disposable suites: smoke, SSH/SFTP, and podman-remote on Podman runners |
+| `ci/test.sh IMAGE` | Disposable smoke suite |
 | `ci/scan.sh IMAGE` | Trivy scan and CycloneDX SBOM in `.ci/out/`; fails on fixable CRITICAL issues |
 | `ci/publish.sh IMAGE` | Tag, push, and optionally sign/attest |
 
@@ -146,8 +154,7 @@ Forgejo uses `.forgejo/workflows` and ignores `.github/workflows` while it exist
 1. **Register an x86_64 host runner** with the label `lucoa-host:host`, so jobs
    run directly on a machine with a real container engine (Docker, or rootless
    Podman as the runner user). The host needs `git`, `curl`, `node` (for the
-   checkout action and bump script), `python3`, and OpenSSH clients (`ssh`,
-   `ssh-keygen`, `sftp`). Set `CONTAINER_ENGINE=podman` in the runner's
+   checkout action and bump script), and `python3`. Set `CONTAINER_ENGINE=podman` in the runner's
    environment to force Podman.
 2. **Security:** host runners have no isolation, so these workflows do not
    trigger on pull requests. Use a dedicated runner account, never an account

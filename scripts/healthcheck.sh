@@ -1,13 +1,12 @@
 #!/bin/sh
-# Bounded readiness probe. /api/health is intentionally public upstream and
-# performs a backend ping. Do not put a token in arguments, output, or history.
+# Readiness probe: the Hermes dashboard is listening on TCP 8787 (0x2253). Reads /proc
+# instead of connecting, so it adds no HTTP requests.
 set -eu
-port=${PORT:-7317}
-body=$(curl --fail --silent --show-error --max-time 7 "http://127.0.0.1:$port/api/health") || {
-    echo 'lucoa: Ovis/backend readiness check failed' >&2
-    exit 1
+listening() {
+    awk -v port=":$1" 'FNR > 1 && substr($2, length($2) - 4) == port && $4 == "0A" { found = 1 } END { exit !found }' \
+        /proc/net/tcp /proc/net/tcp6 2>/dev/null
 }
-if ! printf '%s' "$body" | jq -e '.ok == true and (.herdr // false) != false and .auth.required == true' >/dev/null; then
-    echo 'lucoa: Ovis/backend unavailable or authentication gate missing' >&2
+if ! listening 2253; then
+    echo 'lucoa: the Hermes dashboard is not listening on port 8787' >&2
     exit 1
 fi

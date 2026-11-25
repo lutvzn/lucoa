@@ -1,0 +1,230 @@
+# Hermes Agent
+
+lucoa's main agent is [Hermes Agent](https://github.com/NousResearch/hermes-agent)
+(MIT), pinned in [`build/versions.env`](../build/versions.env) by release,
+commit, and installer checksum. The default workload, run by
+`scripts/supervise.sh` as `lutvzn` with `/workspace` as its working directory,
+is:
+
+| Process | What it does | Port |
+| --- | --- | --- |
+| `hermes dashboard --host 0.0.0.0 --port 8787` | Web UI: chat, sessions, models and keys, config, cron, skills, plugins, messaging channels, logs | 8787 (plain HTTP) |
+| `hermes gateway run` | Runs scheduled (cron) jobs and the messaging platforms you connect (Telegram, Discord, Slack, ...) | none (outbound only) |
+
+If either process exits by itself, the other is stopped and the container exits
+with status 1, so the engine's restart policy restarts it. `SIGTERM`
+(`podman stop`) stops both and exits 0. Hermes's OpenAI-compatible API server
+is off.
+
+## Dashboard sign-in
+
+The dashboard listens on a non-loopback address, where Hermes refuses to start
+without an auth provider. On every start, `scripts/dashboard-auth.sh` checks
+that one is configured. Your own sign-in always wins. It counts as configured when one of these is set:
+
+- `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` or `..._PASSWORD_HASH`, in the container environment or in `~/.hermes/.env`;
+- `HERMES_DASHBOARD_OAUTH_CLIENT_ID` or `HERMES_DASHBOARD_SESSION_TOKEN`;
+- a `password` or `password_hash` under `dashboard.basic_auth` in `~/.hermes/config.yaml`
+  (what `hermes dashboard password` writes).
+
+If none is set, lucoa uses its own generated sign-in, created on first start:
+
+- A random password for the user `lutvzn`, written to
+  `~/.local/state/lucoa/dashboard-password` (mode `0600`) in the home volume.
+- Its scrypt hash and a session-signing secret, in
+  `~/.local/state/lucoa/dashboard-auth.env` (mode `0600`). `scripts/supervise.sh`
+  hands them to the dashboard process only, as `HERMES_DASHBOARD_BASIC_AUTH_*`
+  variables. They stay out of `config.yaml`, because the signed-in dashboard
+  sends `config.yaml` to the browser (its config page and `/api/config`).
+- The log names the password file. It never prints the password.
+
+```sh
+podman exec lucoa cat /home/lutvzn/.local/state/lucoa/dashboard-password
+```
+
+For a new random password, delete both files and restart:
+
+```sh
+podman exec lucoa rm /home/lutvzn/.local/state/lucoa/dashboard-password \
+  /home/lutvzn/.local/state/lucoa/dashboard-auth.env
+podman restart lucoa
+```
+
+To choose your own password, run `hermes dashboard password` and restart. From
+then on lucoa's generated sign-in is not used; the two files above stay, but
+you can delete them.
+
+```sh
+podman exec -it lucoa hermes dashboard password   # prompts for the new password
+podman restart lucoa
+```
+
+`hermes dashboard password` stores the hash and a signing secret in
+`config.yaml`, so the signed-in dashboard shows them on its config page. Only
+someone already signed in sees them, but if you would rather keep them out of
+the browser, supply the sign-in through the environment instead.
+
+You can also set the sign-in through the environment (see
+[`.env.example`](../.env.example)). It overrides `config.yaml`, and lucoa then
+creates no sign-in of its own:
+
+- `HERMES_DASHBOARD_BASIC_AUTH_USERNAME`
+- `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD`, or `..._PASSWORD_HASH` for an scrypt hash
+- `HERMES_DASHBOARD_BASIC_AUTH_SECRET`: 32 or more random bytes, so sign-ins survive restarts
+
+Sessions last 12 hours by default (`dashboard.basic_auth.session_ttl_seconds`).
+
+**The password gives full control of Hermes**, which runs any command as
+`lutvzn` in the container and can reach everything the container can reach on
+the network. Sign-in attempts are refused with 401. `/api/status` is public by
+Hermes's design: it shows the version and whether the gateway runs, but no
+configuration or sessions.
+
+### Behind a reverse proxy
+
+The dashboard checks the `Host` and `Origin` of requests. Behind an HTTPS
+reverse proxy (for example Traefik), set the public URL so it is trusted:
+
+```sh
+HERMES_DASHBOARD_PUBLIC_URL=https://hermes.example.com
+```
+
+Put it in the environment file and recreate the container. The proxy should
+pass WebSockets (the chat uses them). The container itself always serves plain
+HTTP on 8787.
+
+Use the environment variable, not `dashboard.public_url` in `config.yaml`.
+lucoa passes the variable to the dashboard only. Hermes 0.23.4 also applies
+the setting to the gateway's private 127.0.0.1 listener, which then requires a
+sign-in it does not have and exits. `config.yaml` reaches both processes, so it
+would stop the gateway.
+
+## Models and providers
+
+Add a model provider in the dashboard's model and API-key pages, or run
+`podman exec -it lucoa hermes setup` (or `hermes model`). Keys are stored in
+`~/.hermes/.env` and OAuth sign-ins in `~/.hermes`, both in the home volume.
+Keys can also come from the container environment (`--env-file`).
+
+## Terminal use
+
+`podman exec -it lucoa hermes` opens Hermes's terminal UI. It uses the same
+sessions, memory, and skills as the dashboard. Other useful commands:
+`hermes doctor`, `hermes sessions list`, `hermes cron list`, `hermes gateway
+status`, `hermes config`. Command overrides, such as `podman run ... lucoa
+hermes`, also work: the entrypoint links the Hermes runtime into the home
+first (see below).
+
+## Messaging and cron
+
+The gateway is always running. Connect platforms in the dashboard's channels
+page or with `podman exec -it lucoa hermes gateway setup`, then restart the
+container so the gateway loads them. Scheduled jobs (`hermes cron`, or the
+dashboard's cron page) run in the gateway. The gateway opens no inbound port;
+platforms that need a webhook are not set up here.
+
+## Hermes home and runtime
+
+`HERMES_HOME=/home/lutvzn/.hermes`, in the home volume, holds your data:
+
+- `config.yaml` and `.env`
+- sessions (`state.db`) and memories
+- skills, cron jobs, plugins, and logs
+
+The Hermes install is in the image, in `/opt/hermes`, built the way Hermes's
+official image builds it (see [build and CI](build-and-ci.md#hermes-build)):
+
+- the source at the pinned commit, without `.git`, tests, the docs site or the
+  desktop app; `install-stamp.json` records the commit and version
+- `.venv/`: a sealed Python environment with the extras `all`, `messaging`,
+  `anthropic` and `documents`
+- `ui-tui/` and `hermes_cli/web_dist/`: the built terminal UI and dashboard
+  (their build dependencies are not in the image)
+- `tools/`: Hermes's own Python 3.14, Node.js and npm, FFmpeg, ripgrep and uv,
+  from its pinned `pm/lock.json`; `HERMES_RUNTIME_DIR` names it
+
+Root owns `/opt/hermes` and lutvzn cannot write to it, so a command cannot
+change the install or rebind it to another home. `hermes`, `python3`, `node`,
+`npm`, `npx`, `ffmpeg`, `ffprobe` and `rg` in `/usr/local/bin` are links into
+it, as in the official image.
+
+A `sitecustomize.py` in Hermes's environment (`build/hermes-sitecustomize.py`)
+stops Hermes's file copies from carrying the `security.selinux` attribute.
+Under rootless Podman on an SELinux host, the image's files carry the running
+container's private label. Without this, the bundled skills Hermes copies into
+`~/.hermes/skills` keep that label, and the next container (or a backup
+container) cannot read them.
+
+Extras outside the sealed set (another messaging platform, a tool's Python
+package) are installed by Hermes when first used, into `~/.hermes`, so they
+stay with the home volume. Matrix is one: on its first start Hermes installs the
+`matrix` extra into `~/.hermes/installs/` and logs that Matrix needs a restart.
+Matrix connects after the next restart.
+
+### Moving from the official image
+
+The official image keeps the Hermes home at `/opt/data`, and the data in it
+refers to that path: hook commands, scripts, cron jobs, skills and memories.
+In this image `/opt/data` is a link to `/home/lutvzn/.hermes`, so those paths
+keep working after the data is copied over. To move:
+
+1. Stop the old container, and remove or move its unit so it doesn't start
+   again. Two gateways on the same Matrix or email account both answer.
+2. Copy its data directory into `~/.hermes` in lucoa's home volume. Leave out
+   `.cache`, `tmp`, `home/` (the old `$HOME`: copy what you need from it into
+   lucoa's home instead), sockets, pid files and locks, and also
+   `installs/`. The official image's `installs/` holds a dependency
+   environment of its own. Copied here, it makes Hermes report the
+   install out of sync; Hermes reinstalls the extras it needs instead.
+3. If the old setup ran the API server and you do not want it here, comment
+   out the `API_SERVER_*` lines in `~/.hermes/.env`. The gateway starts the API
+   server whenever `API_SERVER_KEY` is set.
+4. Start lucoa and restart it once more after Hermes has installed the extras it
+   needs (see above).
+
+## Updates
+
+The checkout carries an install-method marker (`docker`), so `hermes update`
+and the dashboard's update button do not try to update Hermes in place. Update
+by rebuilding the image with a new pin: `node ci/bump-versions.mjs --only
+hermes --write`, then build, test, and recreate the container. Your data stays
+in the home volume. Read the release notes first: Hermes migrates
+`config.yaml` and `state.db` forward on start, and an older image may not read
+them afterwards. Back up the home volume before upgrading
+([operations](operations.md#backups)).
+
+## No browser
+
+The image has no Chromium (dropped on 2026-11-24, which saves about 0.7 GB), so
+Hermes's browser tools are unavailable. Its web search and page-fetch tools do
+not need a browser. To use the browser tools, point `browser.cdp_url` in
+`config.yaml` at a Chromium you run elsewhere, or use a cloud browser provider
+that Hermes supports (such as Browserbase).
+
+## The rtk plugin
+
+[rtk](https://github.com/rtk-ai/rtk) condenses command output to save tokens.
+The image includes rtk's own Hermes plugin, `rtk-rewrite`, generated at build
+time by `rtk init --agent hermes`. The plugin is a `pre_tool_call` hook: it
+passes each `terminal` tool command through `rtk rewrite`, for example
+`git status` → `rtk git status`. If rtk fails, the command runs unchanged.
+
+On each start, `scripts/seed-plugins.sh` copies the plugin to
+`~/.hermes/plugins/rtk-rewrite` if it is missing. A newer image's copy replaces
+it only while it is unedited. If you delete it, it is not copied back (delete
+`~/.local/state/lucoa/rtk-rewrite.sha256` to get it back). The image never
+enables it; Hermes plugins are opt-in:
+
+```sh
+podman exec lucoa hermes plugins enable rtk-rewrite
+podman restart lucoa
+```
+
+`hermes plugins disable rtk-rewrite` turns it off again.
+
+## Not verified
+
+- real provider sign-ins and a model turn
+- messaging platforms
+- the rtk plugin rewriting a live agent command
+- arm64
