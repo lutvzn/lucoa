@@ -171,6 +171,8 @@ RUN chmod 755 /usr/local/lib/lucoa/*.sh \
 # HERMES_HOME (sign-ins, config, sessions, memories, skills, cron, extras
 # installed on use) is on the home volume; the Hermes install stays in
 # /opt/hermes. HERMES_TUI_DIR/HERMES_WEB_DIST name the UIs built in the image.
+# MALLOC_ARENA_MAX=2 caps glibc's per-thread malloc arenas: the gateway runs
+# about 40 threads, and fewer arenas leave less freed memory stranded in RSS.
 ENV XDG_CONFIG_HOME=/home/lutvzn/.config \
     XDG_STATE_HOME=/home/lutvzn/.local/state \
     XDG_CACHE_HOME=/home/lutvzn/.cache \
@@ -183,7 +185,8 @@ ENV XDG_CONFIG_HOME=/home/lutvzn/.config \
     HERMES_RUNTIME_DIR=/opt/hermes/tools \
     HERMES_PYTHON=/opt/hermes/.venv/bin/python \
     HERMES_TUI_DIR=/opt/hermes/ui-tui \
-    HERMES_WEB_DIST=/opt/hermes/hermes_cli/web_dist
+    HERMES_WEB_DIST=/opt/hermes/hermes_cli/web_dist \
+    MALLOC_ARENA_MAX=2
 
 WORKDIR /workspace
 USER lutvzn

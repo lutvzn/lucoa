@@ -66,6 +66,7 @@ run --network=none "$image" sh -eu -c '
     test ! -e /usr/bin/python3
     # Data moved from the official image keeps working at /opt/data.
     test "$(readlink /opt/data)" = "$HERMES_HOME"
+    test "$MALLOC_ARENA_MAX" = 2
     for bin in sudo doas su sshd dropbear dropbearkey claude pi pi-pocket donsetch fnm bun hc herdr-core podman podman-remote tmux gcc cc s6-svscan docker; do
         if command -v "$bin" >/dev/null; then echo "unexpected tool in image: $bin" >&2; exit 1; fi
     done

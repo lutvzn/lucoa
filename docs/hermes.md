@@ -143,6 +143,10 @@ official image builds it (see [build and CI](build-and-ci.md#hermes-build)):
 - `tools/`: Hermes's own Python 3.14, Node.js and npm, FFmpeg, ripgrep and uv,
   from its pinned `pm/lock.json`; `HERMES_RUNTIME_DIR` names it
 
+The image sets `MALLOC_ARENA_MAX=2`, which limits glibc's memory arenas. In a
+test with an empty home it lowered each Hermes process's memory by about 4%;
+override it with `-e MALLOC_ARENA_MAX=...` if needed.
+
 Root owns `/opt/hermes` and lutvzn cannot write to it, so a command cannot
 change the install or rebind it to another home. `hermes`, `python3`, `node`,
 `npm`, `npx`, `ffmpeg`, `ffprobe` and `rg` in `/usr/local/bin` are links into
