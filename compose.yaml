@@ -23,6 +23,9 @@ services:
       # Installations live in /opt/lucoa, not in these persistent mounts.
       - home:/home/lutvzn
       - workspace:/workspace
+      # Optional: an Android phone on USB for PhoneDriver (host udev rule and
+      # SELinux notes in docs/hermes.md#phone-on-usb-to-the-host).
+      # - /dev/bus/usb:/dev/bus/usb
 
 volumes:
   home:

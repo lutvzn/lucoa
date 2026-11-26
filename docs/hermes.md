@@ -226,9 +226,114 @@ podman restart lucoa
 
 `hermes plugins disable rtk-rewrite` turns it off again.
 
+## Phone control (PhoneDriver)
+
+[PhoneDriver](https://phonedriver.dev) (AGPL-3.0) lets Hermes read and operate
+an Android phone. It shows the screen as numbered text lines, and Hermes taps,
+types, scrolls and launches apps by those numbers. The image includes
+`phonedriver` 0.1.7 (pinned by checksum, licenses in
+`/opt/lucoa/share/phonedriver`) and Debian's `adb`. Nothing is installed on the
+phone: PhoneDriver pushes a small helper over adb each time it connects.
+
+- **Android 8.0 or later only.** PhoneDriver drives iPhones only from a Mac or
+  Windows, so not from lucoa.
+- **How it runs.** Hermes starts `phonedriver mcp` as a stdio MCP server. That
+  server starts the PhoneDriver daemon (socket
+  `$XDG_RUNTIME_DIR/phonedriver/daemon.sock`, mode 600), and the daemon starts
+  adb's server on `127.0.0.1:5037` inside the container the first time it needs
+  one. Nothing listens beyond loopback. The `phonedriver` command line uses the
+  same daemon from Hermes's terminal tool or `podman exec`.
+- **State.** adb's key (`~/.android/adbkey`, which the phone remembers once you
+  allow it) and PhoneDriver's files (`~/.phonedriver`) are in the home volume.
+- **Skill.** `seed-plugins.sh` places PhoneDriver's own agent instructions
+  (`phonedriver skill`) as the Hermes skill `~/.hermes/skills/phonedriver`,
+  with the same rules as the rtk plugin. The checksum file is
+  `~/.local/state/lucoa/skills-phonedriver.sha256`.
+- **Payment guard.** PhoneDriver holds taps on Pay, Buy, Place order and similar
+  until a person approves them. It asks through MCP elicitation, and Hermes
+  shows that question where you talk to it (the dashboard or a messaging
+  platform). It declines if nobody answers within 5 minutes. Leave
+  `PHONEDRIVER_GUARD` unset.
+
+### Phone on USB to the host
+
+The phone's USB node must be writable by the host user that runs the rootless
+container. udev gives it only to root and to whoever sits at the console. This
+is the one host step that needs root:
+
+1. On the host, install the udev rule from the sibling repository
+   [`lucoa-host/udev/70-lucoa-adb.rules`](../../lucoa-host/udev/70-lucoa-adb.rules).
+   It gives the `lutvzn` group any USB device that has an adb interface:
+
+   ```sh
+   sudo install -m 0644 udev/70-lucoa-adb.rules /etc/udev/rules.d/
+   sudo udevadm control --reload
+   sudo udevadm trigger --subsystem-match=usb --action=change
+   ```
+
+2. Bind-mount the USB bus into lucoa. Use the whole directory rather than one
+   device, so a replugged phone (which gets a new device number) shows up
+   without a restart. On SELinux hosts the container also needs
+   `SecurityLabelDisable=true`, or containers allowed to use devices
+   (`setsebool -P container_use_devices on`):
+
+   ```ini
+   Volume=/dev/bus/usb:/dev/bus/usb
+   SecurityLabelDisable=true
+   ```
+
+   Compose: `- /dev/bus/usb:/dev/bus/usb` under `volumes` and `label=disable`
+   under `security_opt`. No capability, device cgroup rule, or privileged mode
+   is needed.
+
+3. On the phone, open Developer options and turn on **USB debugging**. Run
+   `podman exec lucoa adb devices`, then tap **Allow** (and "Always allow from
+   this computer") on the phone's prompt.
+
+4. Add the MCP server to Hermes once, then restart. `hermes mcp add` asks
+   "Enable all 18 tools? [Y/n/select]", and without an answer it saves
+   nothing:
+
+   ```sh
+   podman exec -it lucoa hermes mcp add phonedriver --command phonedriver --args mcp
+   podman exec lucoa hermes mcp test phonedriver
+   podman restart lucoa
+   ```
+
+   Hermes passes the MCP server only a filtered environment (PATH, HOME, the
+   `XDG_*` directories). PhoneDriver settings such as
+   `PHONEDRIVER_ALLOW_DEVICES` go in the server's `env:` in
+   `~/.hermes/config.yaml` (or `--env KEY=VALUE` on `hermes mcp add`), not in
+   the container's environment.
+
+5. Check: `podman exec lucoa phonedriver doctor` and
+   `podman exec lucoa phonedriver devices`.
+
+Hermes then has full control of the phone, including an adb shell. Keep the
+phone unlocked while it works: PhoneDriver cannot enter a passcode or pass a
+fingerprint check, and a locked phone stops the task.
+
+### Phone over Wi-Fi
+
+Android 11 and later can use Wireless debugging instead of the cable. In a
+container, `phonedriver pair` cannot find the phone: it needs adb's mDNS and the
+same network segment. Pair and connect by address instead, using the pairing
+code and ports that Wireless debugging shows on the phone:
+
+```sh
+podman exec lucoa adb pair 10.0.0.x:PAIR_PORT PAIRING_CODE
+podman exec lucoa adb connect 10.0.0.x:PORT
+```
+
+The port changes when Wireless debugging restarts. With the cable connected
+once, `phonedriver untether` switches adb on the phone to port 5555 until the
+phone reboots. It then listens on every network the phone joins, so use it only
+on trusted networks.
+
 ## Not verified
 
 - real provider sign-ins and a model turn
 - messaging platforms
 - the rtk plugin rewriting a live agent command
+- PhoneDriver driving a real phone from a Hermes turn, and its payment guard through Hermes's approval prompt
 - arm64

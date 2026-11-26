@@ -27,7 +27,7 @@ run --network=none "$image" sh -eu -c '
     test "$(id -u)" = 5997
     grep -q "^ID=debian$" /etc/os-release
     grep -q "^VERSION_CODENAME=trixie$" /etc/os-release
-    for tool in hermes git rg bash python3 node npm npx ffmpeg ffprobe uv uvx rtk jq less ssh ps tar; do command -v "$tool" >/dev/null; done
+    for tool in hermes git rg bash python3 node npm npx ffmpeg ffprobe uv uvx rtk phonedriver adb jq less ssh ps tar; do command -v "$tool" >/dev/null; done
     printf "{\"ok\":true}" | jq -e .ok >/dev/null
     hermes --version | head -n 1 | grep -q "^Hermes Agent v$HERMES_VERSION "
     # Built like the official image: no .git, the commit is in the install stamp.
@@ -51,6 +51,10 @@ run --network=none "$image" sh -eu -c '
     test -s "$HERMES_WEB_DIST/index.html"
     rtk --version | grep -q "^rtk $RTK_VERSION$"
     test -s /opt/lucoa/share/rtk/LICENSE
+    test "$(phonedriver version)" = "phonedriver $PHONEDRIVER_VERSION"
+    test -s /opt/lucoa/share/phonedriver/LICENSE; test -s /opt/lucoa/share/phonedriver/NOTICE
+    grep -q "^name: phonedriver$" /opt/lucoa/skills/phonedriver/SKILL.md
+    adb version | grep -q "^Android Debug Bridge"
     # No browser: Chromium was dropped on 2026-11-24.
     test ! -e /etc/hermes/chromium-executable-path
     test -z "$(find /opt/hermes/tools -maxdepth 1 -iname "chrom*" -print -quit)"
@@ -109,6 +113,46 @@ module._pre_tool_call(tool_name="read_file", args=other)
 assert other["command"] == "git status", other
 EOF
 '
+# PhoneDriver: its skill's seeding rules; its MCP server answers over stdio and
+# lists its tools; its daemon starts adb's server on loopback only. No phone is
+# attached here, so devices is empty.
+run --network=none "$image" sh -eu -c '
+    export HERMES_HOME=/tmp/seed-home XDG_STATE_HOME=/tmp/seed-state
+    skill=$HERMES_HOME/skills/phonedriver/SKILL.md
+    seed() { /usr/local/lib/lucoa/seed-plugins.sh 2>>/tmp/seed.log; }
+    seed; grep -q "^name: phonedriver$" "$skill"
+    grep -q "placed Hermes skill $HERMES_HOME/skills/phonedriver" /tmp/seed.log
+    test -f "$XDG_STATE_HOME/lucoa/skills-phonedriver.sha256"
+    printf "owner edit\n" >>"$skill"; seed; grep -q "owner edit" "$skill"
+    rm -rf "${skill%/*}"; seed; test ! -e "$skill"
+    python3 -I - <<"PY"
+import json, subprocess
+p = subprocess.Popen(["phonedriver", "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+def send(m): p.stdin.write(json.dumps(m) + "\n"); p.stdin.flush()
+def reply(i):
+    while True:
+        m = json.loads(p.stdout.readline())
+        if m.get("id") == i: return m["result"]
+send({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18",
+      "capabilities": {"elicitation": {}}, "clientInfo": {"name": "lucoa-smoke", "version": "0"}}})
+assert reply(1)["serverInfo"]["name"] == "phonedriver"
+send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+names = {t["name"] for t in reply(2)["tools"]}
+assert {"devices", "snapshot", "tap", "type", "launch"} <= names, names
+send({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "devices", "arguments": {}}})
+reply(3)
+p.stdin.close(); p.wait(timeout=10)
+PY
+    phonedriver doctor >/tmp/doctor.txt 2>&1 || true
+    grep -q "^ok  *adb server" /tmp/doctor.txt
+    grep -q "^ok  *daemon socket  *$XDG_RUNTIME_DIR/phonedriver/daemon.sock mode 600" /tmp/doctor.txt
+    # adb listens on 127.0.0.1:5037 (0x13AD) and nothing else listens.
+    test "$(awk "NR > 1 && \$4 == \"0A\" { print \$2 }" /proc/net/tcp /proc/net/tcp6 | sort -u)" = 0100007F:13AD
+    adb devices | grep -q "^List of devices attached"
+    phonedriver daemon stop >/dev/null; adb kill-server
+'
+
 # The owner's own sign-in wins: lucoa then creates none.
 run --network=none "$image" sh -eu -c '
     auth() { HERMES_HOME=$1 XDG_STATE_HOME=$1/state XDG_RUNTIME_DIR=$1/run \
@@ -204,6 +248,7 @@ fi
         if grep -Eq "^[[:space:]]+(password_hash|secret):" "$HERMES_HOME/config.yaml"; then exit 1; fi
     fi
     test -f "$HERMES_HOME/plugins/rtk-rewrite/__init__.py"
+    grep -q "^name: phonedriver$" "$HERMES_HOME/skills/phonedriver/SKILL.md"
     test ! -e "$HOME/.ssh/authorized_keys"
     test -z "$(ps -eo comm= | grep -E "^(dropbear|sshd|sftp-server)$")"
     # Only the dashboard listens beyond loopback: 8787. (The gateway keeps a
@@ -269,5 +314,5 @@ run -v "$restored:/home/lutvzn:ro" "$image" sh -eu -c '
     test "$(stat -c %u:%a "$HERMES_HOME")" = 5997:700
     test -f "$HERMES_HOME/.env" || test -d "$HERMES_HOME/skills"
 '
-echo 'PASS: non-root tools, official-style Hermes build (pinned commit, sealed root-owned /opt/hermes, no .git, Debian trixie), no browser, rtk Hermes plugin seeding and rewrite, dashboard sign-in (generated, private, persisted, refuses anonymous and wrong credentials), gateway, removed components (SSH, Pi, donsetch) absent, root refusal, hardened runtime, readiness, persistent mounts, graceful shutdown, exit 1 on a service exit, backup/restore'
+echo 'PASS: non-root tools, official-style Hermes build (pinned commit, sealed root-owned /opt/hermes, no .git, Debian trixie), no browser, rtk Hermes plugin seeding and rewrite, PhoneDriver (skill seeding, MCP over stdio, adb on loopback), dashboard sign-in (generated, private, persisted, refuses anonymous and wrong credentials), gateway, removed components (SSH, Pi, donsetch) absent, root refusal, hardened runtime, readiness, persistent mounts, graceful shutdown, exit 1 on a service exit, backup/restore'
 echo 'NOT TESTED: real provider credentials, a model turn, messaging platforms, LAN firewall rules, long soak, arm64'

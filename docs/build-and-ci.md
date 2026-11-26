@@ -38,7 +38,7 @@ suite still requires that no privilege-escalation tool is present.
 
 ### Keep pins current
 
-[`ci/bump-versions.mjs`](../ci/bump-versions.mjs) checks every pin (uv, rtk, Hermes
+[`ci/bump-versions.mjs`](../ci/bump-versions.mjs) checks every pin (uv, rtk, PhoneDriver, Hermes
 Agent, the base image digest, CI tools, and workflow action SHAs) and can
 rewrite them with fresh checksums:
 
@@ -64,6 +64,8 @@ API rate limit.
 | Python 3 | Hermes's own Python 3.14 (from its `pm/lock.json`) as `python3`; Debian's python3 is used only in build stages |
 | uv / uvx (glibc) | 0.13.9 |
 | RTK | `rtk` 1.2.1, static musl build, SHA-256 pinned in `build/versions.env`; Apache-2.0 with a BUSL-1.1 engine (licenses in `/opt/lucoa/share/rtk`). Its Hermes plugin (`rtk-rewrite`) is generated at build time into `/opt/lucoa/plugins` |
+| PhoneDriver | `phonedriver` 0.1.7, glibc build, SHA-256 pinned in `build/versions.env`; AGPL-3.0, its Android helper with scrcpy code under Apache-2.0 (LICENSE and NOTICE in `/opt/lucoa/share/phonedriver`). 0.1.7 was pinned 5 days after release, inside the 14-day age rule, because it is a security release over 0.1.6. Its skill (`phonedriver skill`) is generated at build time into `/opt/lucoa/skills` |
+| adb | Debian trixie's `adb` package (34.0.5), unpinned like the other apt packages |
 | Extra CLI tools | Hermes's ripgrep as `rg`; Debian `git`, `openssh-client` (client only; no SSH server), `jq`, `less`, `procps`, `curl`, `unzip`, `xz-utils` |
 
 ### Hermes build

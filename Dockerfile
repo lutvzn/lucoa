@@ -14,15 +14,17 @@ ARG EXTRA_APT_PACKAGES=""
 
 # Root is used only for image construction. No privilege-escalation packages.
 # No SSH or other login server: the Hermes dashboard is the only way in.
-# openssh-client stays so git and Hermes can reach remotes over SSH. python3 and
-# rg on PATH are Hermes's own (see the final stage).
+# openssh-client stays so git and Hermes can reach remotes over SSH. adb is for
+# PhoneDriver: the phonedriver daemon starts its server on 127.0.0.1:5037 inside
+# the container when it first needs one. python3 and rg on PATH are Hermes's own
+# (see the final stage).
 # Remove su and strip every setuid/setgid bit from the base image.
 # hadolint ignore=SC2086
 RUN case "$EXTRA_APT_PACKAGES" in *[!a-z0-9.+_:\ -]*) echo 'invalid EXTRA_APT_PACKAGES' >&2; exit 1 ;; esac \
     && apt-get -o Acquire::Retries=3 update \
     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
         ca-certificates curl git unzip xz-utils \
-        openssh-client libatomic1 jq less procps \
+        openssh-client libatomic1 jq less procps adb \
         $EXTRA_APT_PACKAGES \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/log/apt /var/log/dpkg.log \
     && rm -f /bin/su /usr/bin/su \
@@ -35,12 +37,13 @@ RUN case "$EXTRA_APT_PACKAGES" in *[!a-z0-9.+_:\ -]*) echo 'invalid EXTRA_APT_PA
 ENV HOME=/home/lutvzn \
     PATH=/opt/lucoa/bin:/home/lutvzn/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-# ---------- lucoa's own tools (uv, rtk, rtk's plugin) ----------
+# ---------- lucoa's own tools (uv, rtk, PhoneDriver, rtk's plugin, PhoneDriver's skill) ----------
 FROM runtime-base AS lucoa-tools
 COPY --chown=lutvzn:lutvzn build/versions.env build/install-uv.sh build/install-rtk.sh \
-    /tmp/lucoa-build/
+    build/install-phonedriver.sh /tmp/lucoa-build/
 USER lutvzn
-RUN sh /tmp/lucoa-build/install-uv.sh && sh /tmp/lucoa-build/install-rtk.sh
+RUN sh /tmp/lucoa-build/install-uv.sh && sh /tmp/lucoa-build/install-rtk.sh \
+    && sh /tmp/lucoa-build/install-phonedriver.sh
 
 # Debian's python3 bootstraps Hermes's pm in the build stages only.
 FROM runtime-base AS build-base

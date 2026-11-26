@@ -7,7 +7,7 @@
 //   node ci/bump-versions.mjs --min-age-days 7
 //   node ci/bump-versions.mjs --fail-on-updates   # exit 2 when updates exist
 //
-// Components: uv rtk hermes base-image ci-tools actions
+// Components: uv rtk phonedriver hermes base-image ci-tools actions
 // Releases newer than --min-age-days (default 14) are skipped as a basic
 // supply-chain precaution. Nothing is built or tested here: after --write,
 // rebuild and run both smoke suites (ci/build.sh, ci/test.sh) before merging.
@@ -116,6 +116,16 @@ const components = {
       versions.set('RTK_VERSION', version);
       versions.set('RTK_X64_SHA256', assetDigest(release, 'rtk-x86_64-unknown-linux-musl.tar.gz'));
       versions.set('RTK_ARM64_SHA256', assetDigest(release, 'rtk-aarch64-unknown-linux-musl.tar.gz'));
+    });
+  },
+
+  async phonedriver() {
+    const release = await githubRelease('hridaya423/phonedriver');
+    const version = release.tag_name.replace(/^v/, '');
+    record('phonedriver', versions.get('PHONEDRIVER_VERSION'), version, () => {
+      versions.set('PHONEDRIVER_VERSION', version);
+      versions.set('PHONEDRIVER_X64_SHA256', assetDigest(release, 'phonedriver-x86_64-unknown-linux-gnu.tar.gz'));
+      versions.set('PHONEDRIVER_ARM64_SHA256', assetDigest(release, 'phonedriver-aarch64-unknown-linux-gnu.tar.gz'));
     });
   },
 

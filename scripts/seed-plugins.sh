@@ -8,6 +8,9 @@
 #     `rtk init --agent hermes`), into $HERMES_HOME/plugins. It is never enabled
 #     here: Hermes plugins are opt-in, so the owner turns it on with
 #     `hermes plugins enable rtk-rewrite`.
+#   - PhoneDriver's agent instructions (`phonedriver skill`) as the Hermes skill
+#     $HERMES_HOME/skills/phonedriver. Its tools come from the phonedriver MCP
+#     server, which the owner adds (docs/hermes.md#phone-control-phonedriver).
 # Each is copied when missing, and replaced by a newer image's copy only while
 # it is unedited (a checksum of the copy it placed is kept in
 # $XDG_STATE_HOME/lucoa). Delete one to keep it out; it is not copied again
@@ -70,4 +73,5 @@ seed() {
 }
 
 seed plugins rtk-rewrite || warn 'rtk-rewrite not placed'
+seed skills phonedriver || warn 'phonedriver skill not placed'
 exit 0

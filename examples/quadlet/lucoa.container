@@ -15,6 +15,11 @@ EnvironmentFile=%h/.config/lucoa/lucoa.env
 PublishPort=0.0.0.0:8787:8787
 Volume=lucoa-home:/home/lutvzn
 Volume=lucoa-workspace:/workspace
+# Optional: an Android phone on USB for PhoneDriver. Needs the host udev rule
+# from lucoa-host (docs/hermes.md#phone-on-usb-to-the-host); on SELinux hosts
+# also disable labels for this container.
+#Volume=/dev/bus/usb:/dev/bus/usb
+#SecurityLabelDisable=true
 RunInit=true
 DropCapability=all
 NoNewPrivileges=true
