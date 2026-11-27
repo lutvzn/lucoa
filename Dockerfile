@@ -16,8 +16,11 @@ ARG EXTRA_APT_PACKAGES=""
 # No SSH or other login server: the Hermes dashboard is the only way in.
 # openssh-client stays so git and Hermes can reach remotes over SSH. adb is for
 # PhoneDriver: the phonedriver daemon starts its server on 127.0.0.1:5037 inside
-# the container when it first needs one. python3 and rg on PATH are Hermes's own
-# (see the final stage).
+# the container when it first needs one. iproute2 (ip, ss), bind9-dnsutils (dig)
+# and rsync are for troubleshooting and copying; sqlite3 for local databases;
+# poppler-utils for pdftotext. gpg is listed so poppler's libgpgme takes it
+# rather than the gnupg suite (gpg-agent, dirmngr, gpgsm, pinentry). No rsync
+# daemon runs. python3 and rg on PATH are Hermes's own (see the final stage).
 # Remove su and strip every setuid/setgid bit from the base image.
 # hadolint ignore=SC2086
 RUN case "$EXTRA_APT_PACKAGES" in *[!a-z0-9.+_:\ -]*) echo 'invalid EXTRA_APT_PACKAGES' >&2; exit 1 ;; esac \
@@ -25,6 +28,7 @@ RUN case "$EXTRA_APT_PACKAGES" in *[!a-z0-9.+_:\ -]*) echo 'invalid EXTRA_APT_PA
     && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends \
         ca-certificates curl git unzip xz-utils \
         openssh-client libatomic1 jq less procps adb \
+        iproute2 bind9-dnsutils rsync sqlite3 poppler-utils gpg \
         $EXTRA_APT_PACKAGES \
     && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/log/apt /var/log/dpkg.log \
     && rm -f /bin/su /usr/bin/su \
@@ -37,13 +41,14 @@ RUN case "$EXTRA_APT_PACKAGES" in *[!a-z0-9.+_:\ -]*) echo 'invalid EXTRA_APT_PA
 ENV HOME=/home/lutvzn \
     PATH=/opt/lucoa/bin:/home/lutvzn/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-# ---------- lucoa's own tools (uv, rtk, PhoneDriver, rtk's plugin, PhoneDriver's skill) ----------
+# ---------- lucoa's own tools (uv, rtk, PhoneDriver, gh, tea, rtk's plugin, PhoneDriver's skill) ----------
 FROM runtime-base AS lucoa-tools
 COPY --chown=lutvzn:lutvzn build/versions.env build/install-uv.sh build/install-rtk.sh \
-    build/install-phonedriver.sh /tmp/lucoa-build/
+    build/install-phonedriver.sh build/install-gh.sh build/install-tea.sh /tmp/lucoa-build/
 USER lutvzn
 RUN sh /tmp/lucoa-build/install-uv.sh && sh /tmp/lucoa-build/install-rtk.sh \
-    && sh /tmp/lucoa-build/install-phonedriver.sh
+    && sh /tmp/lucoa-build/install-phonedriver.sh \
+    && sh /tmp/lucoa-build/install-gh.sh && sh /tmp/lucoa-build/install-tea.sh
 
 # Debian's python3 bootstraps Hermes's pm in the build stages only.
 FROM runtime-base AS build-base
@@ -183,6 +188,7 @@ RUN chmod 755 /usr/local/lib/lucoa/*.sh \
 # /opt/hermes. HERMES_TUI_DIR/HERMES_WEB_DIST name the UIs built in the image.
 # MALLOC_ARENA_MAX=2 caps glibc's per-thread malloc arenas: the gateway runs
 # about 40 threads, and fewer arenas leave less freed memory stranded in RSS.
+# gh: no telemetry, and no update notice (the image owns the install).
 ENV XDG_CONFIG_HOME=/home/lutvzn/.config \
     XDG_STATE_HOME=/home/lutvzn/.local/state \
     XDG_CACHE_HOME=/home/lutvzn/.cache \
@@ -196,7 +202,9 @@ ENV XDG_CONFIG_HOME=/home/lutvzn/.config \
     HERMES_PYTHON=/opt/hermes/.venv/bin/python \
     HERMES_TUI_DIR=/opt/hermes/ui-tui \
     HERMES_WEB_DIST=/opt/hermes/hermes_cli/web_dist \
-    MALLOC_ARENA_MAX=2
+    MALLOC_ARENA_MAX=2 \
+    GH_TELEMETRY=0 \
+    GH_NO_UPDATE_NOTIFIER=1
 
 WORKDIR /workspace
 USER lutvzn

@@ -330,6 +330,31 @@ once, `phonedriver untether` switches adb on the phone to port 5555 until the
 phone reboots. It then listens on every network the phone joins, so use it only
 on trusted networks.
 
+## GitHub and Gitea CLIs
+
+The image includes `gh` 2.104.0 (GitHub CLI) and `tea` 0.16.0 (Gitea CLI), both
+MIT, pinned by checksum, licenses in `/opt/lucoa/share/gh` and
+`/opt/lucoa/share/tea`. `tea` talks to Gitea's API, which Forgejo also serves;
+Forgejo-only features are outside it.
+
+Hermes removes `GH_TOKEN` and `GITHUB_TOKEN` from the environment of every
+command it runs, so a token in the container environment or `~/.hermes/.env`
+does not reach `gh` there. Sign in once instead. Both CLIs store the token as
+a plain file in the home volume (there is no keyring in the container):
+`~/.config/gh/hosts.yml` and `~/.config/tea/config.yml`.
+
+```sh
+podman exec -it lucoa gh auth login
+podman exec -it lucoa tea login add --url https://git.example.com --token TOKEN
+```
+
+Any command Hermes runs can use those sign-ins, so give them the narrowest
+token that does the job (a fine-grained GitHub token for the repositories
+Hermes should touch, a Gitea token with limited scopes).
+
+The image sets `GH_TELEMETRY=0`, which turns off gh's usage telemetry (on by
+default), and `GH_NO_UPDATE_NOTIFIER=1`, since the image owns the install. Set either differently in the container environment to change it.
+
 ## Bitwarden CLI (bw)
 
 The image includes the Bitwarden password manager CLI, `bw` 2026.10.1: the

@@ -7,7 +7,7 @@
 //   node ci/bump-versions.mjs --min-age-days 7
 //   node ci/bump-versions.mjs --fail-on-updates   # exit 2 when updates exist
 //
-// Components: uv rtk phonedriver bw hermes base-image ci-tools actions
+// Components: uv rtk phonedriver bw gh tea hermes base-image ci-tools actions
 // Releases newer than --min-age-days (default 14) are skipped as a basic
 // supply-chain precaution. Nothing is built or tested here: after --write,
 // rebuild and run both smoke suites (ci/build.sh, ci/test.sh) before merging.
@@ -157,6 +157,41 @@ const components = {
       }
       versions.set('BW_VERSION', version);
       versions.set('BW_LICENSE_SHA256', createHash('sha256').update(Buffer.from(license)).digest('hex'));
+    });
+  },
+
+  async gh() {
+    const release = await githubRelease('cli/cli');
+    const version = release.tag_name.replace(/^v/, '');
+    record('gh', versions.get('GH_VERSION'), version, () => {
+      versions.set('GH_VERSION', version);
+      versions.set('GH_X64_SHA256', assetDigest(release, `gh_${version}_linux_amd64.tar.gz`));
+      versions.set('GH_ARM64_SHA256', assetDigest(release, `gh_${version}_linux_arm64.tar.gz`));
+    });
+  },
+
+  // tea is released on gitea.com, whose API gives no asset digests: the
+  // checksums are dl.gitea.com's .sha256 files, the license is hashed here.
+  async tea() {
+    const releases = await json('https://gitea.com/api/v1/repos/gitea/tea/releases?limit=50');
+    const release = releases
+      .filter((r) => !r.draft && !r.prerelease && /^v\d+\.\d+\.\d+$/.test(r.tag_name) && old(r.published_at))
+      .sort((a, b) => compareSemver(a.tag_name, b.tag_name))
+      .at(-1);
+    if (!release) throw new Error(`gitea/tea: no stable release older than ${minAgeDays} days`);
+    const version = release.tag_name.replace(/^v/, '');
+    record('tea', versions.get('TEA_VERSION'), version, async () => {
+      const sha = async (arch) => {
+        const text = await (await http(`https://dl.gitea.com/tea/${version}/tea-${version}-linux-${arch}.sha256`)).text();
+        const digest = text.trim().split(/\s+/)[0];
+        if (!/^[0-9a-f]{64}$/.test(digest)) throw new Error(`tea ${version}: bad checksum file for ${arch}`);
+        return digest;
+      };
+      versions.set('TEA_VERSION', version);
+      versions.set('TEA_X64_SHA256', await sha('amd64'));
+      versions.set('TEA_ARM64_SHA256', await sha('arm64'));
+      const license = await (await http(`https://gitea.com/gitea/tea/raw/tag/${release.tag_name}/LICENSE`)).arrayBuffer();
+      versions.set('TEA_LICENSE_SHA256', createHash('sha256').update(Buffer.from(license)).digest('hex'));
     });
   },
 

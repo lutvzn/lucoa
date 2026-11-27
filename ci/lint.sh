@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 ci_bin
 
 bash_scripts="tests/soak.sh scripts/supervise.sh"
-shell_scripts="build/install-uv.sh build/install-rtk.sh build/install-phonedriver.sh build/install-bw.sh build/fetch-hermes.sh
+shell_scripts="build/install-uv.sh build/install-rtk.sh build/install-phonedriver.sh build/install-bw.sh build/install-gh.sh build/install-tea.sh build/fetch-hermes.sh
 scripts/entrypoint.sh scripts/healthcheck.sh scripts/dashboard-auth.sh scripts/seed-plugins.sh
 tests/smoke.sh ci/lib.sh ci/install-tools.sh ci/lint.sh ci/build.sh
 ci/test.sh ci/scan.sh ci/publish.sh"

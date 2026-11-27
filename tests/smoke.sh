@@ -27,7 +27,7 @@ run --network=none "$image" sh -eu -c '
     test "$(id -u)" = 5997
     grep -q "^ID=debian$" /etc/os-release
     grep -q "^VERSION_CODENAME=trixie$" /etc/os-release
-    for tool in hermes git rg bash python3 node npm npx ffmpeg ffprobe uv uvx rtk phonedriver adb bw jq less ssh ps tar; do command -v "$tool" >/dev/null; done
+    for tool in hermes git rg bash python3 node npm npx ffmpeg ffprobe uv uvx rtk phonedriver adb bw gh tea ip ss dig sqlite3 rsync pdftotext jq less ssh ps tar; do command -v "$tool" >/dev/null; done
     printf "{\"ok\":true}" | jq -e .ok >/dev/null
     hermes --version | head -n 1 | grep -q "^Hermes Agent v$HERMES_VERSION "
     # Built like the official image: no .git, the commit is in the install stamp.
@@ -65,6 +65,36 @@ run --network=none "$image" sh -eu -c '
     bw status 2>/dev/null | jq -e ".status == \"unauthenticated\"" >/dev/null
     test -f "$XDG_CONFIG_HOME/Bitwarden CLI/data.json"
     hermes vault sources 2>/dev/null | grep -q "^ *Bitwarden  *detected"
+    gh --version | grep -q "^gh version $GH_VERSION "
+    test -s /opt/lucoa/share/gh/LICENSE
+    test "$GH_TELEMETRY" = 0; test "$GH_NO_UPDATE_NOTIFIER" = 1
+    tea --version | grep -q "Version: .*$TEA_VERSION"
+    test -s /opt/lucoa/share/tea/LICENSE
+    # Network and file tools work unprivileged offline.
+    ip -o link show lo | grep -q "lo:"
+    ss -ltn >/dev/null
+    dig -v 2>&1 | grep -q "^DiG 9\."
+    test "$(sqlite3 /tmp/t.db "create table t(x); insert into t values (42); select x from t;")" = 42
+    mkdir /tmp/rsync-out; rsync -a /opt/lucoa/versions.env /tmp/rsync-out/; cmp /opt/lucoa/versions.env /tmp/rsync-out/versions.env
+    python3 -I - /tmp/t.pdf <<"PY"
+import sys
+objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+        None, b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+text = b"BT /F1 12 Tf 20 50 Td (lucoa pdftotext) Tj ET"
+objs[3] = b"<< /Length %d >>\nstream\n%s\nendstream" % (len(text), text)
+out, offsets = bytearray(b"%PDF-1.4\n"), []
+for n, body in enumerate(objs, 1):
+    offsets.append(len(out)); out += b"%d 0 obj\n%s\nendobj\n" % (n, body)
+xref = len(out)
+out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offsets)
+out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+open(sys.argv[1], "wb").write(out)
+PY
+    pdftotext /tmp/t.pdf - | grep -q "^lucoa pdftotext$"
+    # poppler gets plain gpg, not the gnupg suite and its agents.
+    for tool in gpg-agent dirmngr gpgsm pinentry-curses; do if command -v "$tool" >/dev/null; then exit 1; fi; done
+    if command -v getcap >/dev/null; then test -z "$(getcap -r /usr 2>/dev/null)"; fi
     # No browser: Chromium was dropped on 2026-11-24.
     test ! -e /etc/hermes/chromium-executable-path
     test -z "$(find /opt/hermes/tools -maxdepth 1 -iname "chrom*" -print -quit)"
@@ -324,5 +354,5 @@ run -v "$restored:/home/lutvzn:ro" "$image" sh -eu -c '
     test "$(stat -c %u:%a "$HERMES_HOME")" = 5997:700
     test -f "$HERMES_HOME/.env" || test -d "$HERMES_HOME/skills"
 '
-echo 'PASS: non-root tools, official-style Hermes build (pinned commit, sealed root-owned /opt/hermes, no .git, Debian trixie), no browser, rtk Hermes plugin seeding and rewrite, PhoneDriver (skill seeding, MCP over stdio, adb on loopback), bw (offline, data in the home, detected by the Hermes vault), dashboard sign-in (generated, private, persisted, refuses anonymous and wrong credentials), gateway, removed components (SSH, Pi, donsetch) absent, root refusal, hardened runtime, readiness, persistent mounts, graceful shutdown, exit 1 on a service exit, backup/restore'
+echo 'PASS: non-root tools, official-style Hermes build (pinned commit, sealed root-owned /opt/hermes, no .git, Debian trixie), no browser, rtk Hermes plugin seeding and rewrite, PhoneDriver (skill seeding, MCP over stdio, adb on loopback), bw (offline, data in the home, detected by the Hermes vault), gh and tea, ip/ss/dig/sqlite3/rsync/pdftotext offline, no gnupg agents or file capabilities, dashboard sign-in (generated, private, persisted, refuses anonymous and wrong credentials), gateway, removed components (SSH, Pi, donsetch) absent, root refusal, hardened runtime, readiness, persistent mounts, graceful shutdown, exit 1 on a service exit, backup/restore'
 echo 'NOT TESTED: real provider credentials, a model turn, messaging platforms, LAN firewall rules, long soak, arm64'
