@@ -27,7 +27,7 @@ run --network=none "$image" sh -eu -c '
     test "$(id -u)" = 5997
     grep -q "^ID=debian$" /etc/os-release
     grep -q "^VERSION_CODENAME=trixie$" /etc/os-release
-    for tool in hermes git rg bash python3 node npm npx ffmpeg ffprobe uv uvx rtk phonedriver adb jq less ssh ps tar; do command -v "$tool" >/dev/null; done
+    for tool in hermes git rg bash python3 node npm npx ffmpeg ffprobe uv uvx rtk phonedriver adb bw jq less ssh ps tar; do command -v "$tool" >/dev/null; done
     printf "{\"ok\":true}" | jq -e .ok >/dev/null
     hermes --version | head -n 1 | grep -q "^Hermes Agent v$HERMES_VERSION "
     # Built like the official image: no .git, the commit is in the install stamp.
@@ -55,6 +55,16 @@ run --network=none "$image" sh -eu -c '
     test -s /opt/lucoa/share/phonedriver/LICENSE; test -s /opt/lucoa/share/phonedriver/NOTICE
     grep -q "^name: phonedriver$" /opt/lucoa/skills/phonedriver/SKILL.md
     adb version | grep -q "^Android Debug Bridge"
+    # bw runs offline as lutvzn and keeps its data in the home, not in /opt/lucoa.
+    test "$(bw --version 2>/dev/null)" = "$BW_VERSION"
+    test -s /opt/lucoa/share/bw/LICENSE_GPL.txt
+    # bw is the npm package on the Hermes Node.js: no second Node runtime, no source maps.
+    test "$(readlink /opt/lucoa/bin/bw)" = ../lib/bw/node_modules/@bitwarden/cli/build/bw.js
+    test "$(head -n 1 /opt/lucoa/bin/bw)" = "#!/usr/bin/env node"
+    test -z "$(find /opt/lucoa/lib/bw -name "*.map" -o -name "node" -type f)"
+    bw status 2>/dev/null | jq -e ".status == \"unauthenticated\"" >/dev/null
+    test -f "$XDG_CONFIG_HOME/Bitwarden CLI/data.json"
+    hermes vault sources 2>/dev/null | grep -q "^ *Bitwarden  *detected"
     # No browser: Chromium was dropped on 2026-11-24.
     test ! -e /etc/hermes/chromium-executable-path
     test -z "$(find /opt/hermes/tools -maxdepth 1 -iname "chrom*" -print -quit)"
@@ -314,5 +324,5 @@ run -v "$restored:/home/lutvzn:ro" "$image" sh -eu -c '
     test "$(stat -c %u:%a "$HERMES_HOME")" = 5997:700
     test -f "$HERMES_HOME/.env" || test -d "$HERMES_HOME/skills"
 '
-echo 'PASS: non-root tools, official-style Hermes build (pinned commit, sealed root-owned /opt/hermes, no .git, Debian trixie), no browser, rtk Hermes plugin seeding and rewrite, PhoneDriver (skill seeding, MCP over stdio, adb on loopback), dashboard sign-in (generated, private, persisted, refuses anonymous and wrong credentials), gateway, removed components (SSH, Pi, donsetch) absent, root refusal, hardened runtime, readiness, persistent mounts, graceful shutdown, exit 1 on a service exit, backup/restore'
+echo 'PASS: non-root tools, official-style Hermes build (pinned commit, sealed root-owned /opt/hermes, no .git, Debian trixie), no browser, rtk Hermes plugin seeding and rewrite, PhoneDriver (skill seeding, MCP over stdio, adb on loopback), bw (offline, data in the home, detected by the Hermes vault), dashboard sign-in (generated, private, persisted, refuses anonymous and wrong credentials), gateway, removed components (SSH, Pi, donsetch) absent, root refusal, hardened runtime, readiness, persistent mounts, graceful shutdown, exit 1 on a service exit, backup/restore'
 echo 'NOT TESTED: real provider credentials, a model turn, messaging platforms, LAN firewall rules, long soak, arm64'

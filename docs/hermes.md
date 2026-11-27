@@ -330,10 +330,67 @@ once, `phonedriver untether` switches adb on the phone to port 5555 until the
 phone reboots. It then listens on every network the phone joins, so use it only
 on trusted networks.
 
+## Bitwarden CLI (bw)
+
+The image includes the Bitwarden password manager CLI, `bw` 2026.10.1: the
+npm package `@bitwarden/cli`, Bitwarden's open-source build (GPL-3.0, license
+in `/opt/lucoa/share/bw`), installed from a lockfile into `/opt/lucoa/lib/bw`
+and run on Hermes's Node.js. It works with Bitwarden's servers and with
+self-hosted Vaultwarden. Secrets Manager (`bw sm`) is only in the commercial
+`bw-bit-*` build, and the separate Secrets Manager CLI, `bws`, is not
+installed.
+
+- **Node.js.** bw shares Hermes's Node (26 at the current pin) instead of
+  bundling its own (the release binary carries Node 22, about 124 of its
+  143 MB). Bitwarden builds and tests the binary on Node 22; the package asks
+  for Node 22 or later. A Hermes upgrade that changes Node is checked by the
+  smoke suite running `bw`.
+- **Known advisories.** `npm audit` reports four high and two low advisories in
+  bw's dependencies at 2026.10.1 (multer, reachable only through `bw serve`;
+  node-forge; tmp, through inquirer's editor prompt), and 2026.11.1 has the
+  same six. The release binary bundles the same packages; image scanners now
+  see them.
+
+- **State.** bw keeps its server setting, sign-in and the encrypted vault cache
+  in `~/.config/Bitwarden CLI/data.json` in the home volume, so a sign-in
+  survives restarts and upgrades. Treat home backups as holding that sign-in.
+- **Network.** Every bw command first asks its server for its settings. Without
+  `bw config server`, that server is Bitwarden's US cloud
+  (`api.bitwarden.com`).
+
+Sign in once from the host. The server line is for self-hosted servers and
+Bitwarden's EU cloud (`https://vault.bitwarden.eu`):
+
+```sh
+podman exec -it lucoa bw config server https://vault.example.com
+podman exec -it lucoa bw login
+```
+
+`bw login --apikey` signs in with a personal API key instead (it reads
+`BW_CLIENTID` and `BW_CLIENTSECRET`, or asks for them); `bw unlock` then still
+needs the master password.
+
+Hermes uses bw in two ways:
+
+- **Its vault.** Hermes detects bw and lists Bitwarden as a login source
+  (`hermes vault sources`; `vault.bitwarden` in `config.yaml`). When it needs a
+  login it asks for the master password in an interactive chat (messaging
+  platforms and cron cannot ask, so the vault stays locked there), keeps the
+  session key in memory until 30 minutes idle or the chat ends, and fills the
+  password into a browser page without showing it to the model. Those fills
+  need Hermes's browser tools, which lucoa has only with a remote browser
+  connected ([no browser](#no-browser)).
+- **Commands.** Hermes's terminal tool can run `bw`, but bw reads a locked vault
+  only with a session key (`BW_SESSION`, from `bw unlock --raw`). Whatever holds
+  that key can read every item in the vault, so give one to Hermes only on
+  purpose, and prefer a separate Bitwarden account or organization that holds
+  only what Hermes should see. Lock again with `bw lock`.
+
 ## Not verified
 
 - real provider sign-ins and a model turn
 - messaging platforms
 - the rtk plugin rewriting a live agent command
 - PhoneDriver driving a real phone from a Hermes turn, and its payment guard through Hermes's approval prompt
+- bw signing in to a real server, and Hermes's vault unlocking and listing Bitwarden logins
 - arm64

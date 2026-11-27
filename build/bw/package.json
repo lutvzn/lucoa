@@ -1,0 +1,9 @@
+{
+  "name": "lucoa-bw",
+  "private": true,
+  "description": "Bitwarden CLI for lucoa, run on Hermes's Node.js. ci/bump-versions.mjs updates the version and package-lock.json.",
+  "license": "GPL-3.0-only",
+  "dependencies": {
+    "@bitwarden/cli": "2026.10.1"
+  }
+}

@@ -7,7 +7,7 @@
 //   node ci/bump-versions.mjs --min-age-days 7
 //   node ci/bump-versions.mjs --fail-on-updates   # exit 2 when updates exist
 //
-// Components: uv rtk phonedriver hermes base-image ci-tools actions
+// Components: uv rtk phonedriver bw hermes base-image ci-tools actions
 // Releases newer than --min-age-days (default 14) are skipped as a basic
 // supply-chain precaution. Nothing is built or tested here: after --write,
 // rebuild and run both smoke suites (ci/build.sh, ci/test.sh) before merging.
@@ -15,6 +15,7 @@
 // Set LUCOA_GITHUB_API_TOKEN to avoid GitHub's anonymous rate limit. GITHUB_TOKEN
 // is deliberately ignored: on Forgejo it is a Forgejo credential.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, appendFileSync, readdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -126,6 +127,36 @@ const components = {
       versions.set('PHONEDRIVER_VERSION', version);
       versions.set('PHONEDRIVER_X64_SHA256', assetDigest(release, 'phonedriver-x86_64-unknown-linux-gnu.tar.gz'));
       versions.set('PHONEDRIVER_ARM64_SHA256', assetDigest(release, 'phonedriver-aarch64-unknown-linux-gnu.tar.gz'));
+    });
+  },
+
+  // Bitwarden CLI: the npm package @bitwarden/cli, run on Hermes's Node.
+  // build/bw/package.json pins it and package-lock.json is regenerated with
+  // npm's --before at the age cutoff, so its dependencies follow the same age
+  // rule. LICENSE_GPL.txt at the cli-v tag has no release digest.
+  async bw() {
+    const packument = await json('https://registry.npmjs.org/@bitwarden%2fcli');
+    const version = Object.keys(packument.versions)
+      .filter((v) => /^\d+\.\d+\.\d+$/.test(v) && !packument.versions[v].deprecated && old(packument.time[v]))
+      .sort(compareSemver).at(-1);
+    if (!version) throw new Error(`@bitwarden/cli: no stable version older than ${minAgeDays} days`);
+    record('bw', versions.get('BW_VERSION'), version, async () => {
+      const license = await (await http(`https://raw.githubusercontent.com/bitwarden/clients/cli-v${version}/LICENSE_GPL.txt`)).arrayBuffer();
+      const dir = join(root, 'build/bw');
+      const files = ['package.json', 'package-lock.json'].map((name) => join(dir, name));
+      const saved = files.map((file) => readFileSync(file, 'utf8'));
+      try {
+        const pkg = JSON.parse(saved[0]);
+        pkg.dependencies['@bitwarden/cli'] = version;
+        writeFileSync(files[0], `${JSON.stringify(pkg, null, 2)}\n`);
+        execFileSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund',
+          `--before=${new Date(cutoff).toISOString()}`], { cwd: dir, stdio: ['ignore', 'ignore', 'inherit'] });
+      } catch (error) {
+        files.forEach((file, n) => writeFileSync(file, saved[n]));
+        throw new Error(`bw: regenerating build/bw/package-lock.json failed: ${error.message}`);
+      }
+      versions.set('BW_VERSION', version);
+      versions.set('BW_LICENSE_SHA256', createHash('sha256').update(Buffer.from(license)).digest('hex'));
     });
   },
 

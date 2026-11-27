@@ -118,6 +118,12 @@ COPY --from=icons /tmp/hermes-icons /tmp/hermes-icons
 RUN node scripts/build/tui.mjs --source /opt/hermes --out /opt/products/tui \
     && node scripts/build/web.mjs --source /opt/hermes --icons /tmp/hermes-icons --out /opt/products/web
 
+# ---------- Bitwarden CLI (npm package, on Hermes's Node; see the script) ----------
+FROM hermes-base AS bw
+COPY build/versions.env build/install-bw.sh /tmp/lucoa-build/
+COPY build/bw/package.json build/bw/package-lock.json /tmp/lucoa-build/bw/
+RUN sh /tmp/lucoa-build/install-bw.sh
+
 # ---------- Assembled Hermes install (/opt/hermes) ----------
 FROM python-deps AS hermes
 COPY --from=frontend /opt/products/typescript /opt/hermes/node_modules/typescript
@@ -155,6 +161,7 @@ FROM runtime-base AS final
 # Root owns /opt/hermes and lutvzn cannot write it, as in the official image.
 COPY --from=hermes /opt/hermes /opt/hermes
 COPY --from=lucoa-tools --chown=lutvzn:lutvzn /opt/lucoa /opt/lucoa
+COPY --from=bw --chown=lutvzn:lutvzn /opt/lucoa /opt/lucoa
 COPY --chown=lutvzn:lutvzn build/versions.env /opt/lucoa/versions.env
 COPY scripts/entrypoint.sh scripts/supervise.sh scripts/healthcheck.sh scripts/dashboard-auth.sh \
     scripts/seed-plugins.sh /usr/local/lib/lucoa/

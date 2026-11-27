@@ -21,7 +21,8 @@ Browser → Hermes dashboard (port 8787) → lucoa → Hermes Agent
 - **Also included, for Hermes to use:** git, ssh (client), ripgrep, jq,
   Python 3, uv, uvx, and rtk, with rtk's Hermes plugin placed for you (off
   until you turn it on); PhoneDriver and adb, so Hermes can operate an Android
-  phone once you add its MCP server ([phone control](docs/hermes.md#phone-control-phonedriver)).
+  phone once you add its MCP server ([phone control](docs/hermes.md#phone-control-phonedriver));
+  and the Bitwarden CLI, `bw` ([Bitwarden](docs/hermes.md#bitwarden-cli-bw)).
   There is no browser, so Hermes's browser tools are
   unavailable unless you connect a remote one. See
   [docs/hermes.md](docs/hermes.md).
@@ -211,7 +212,7 @@ host can still open a shell with `podman exec -it lucoa /bin/bash`.
 | `/workspace` | Projects and working files | Workspace volume |
 | `/tmp/lucoa-runtime` | Private runtime files | Ephemeral |
 | `/opt/hermes` | Hermes Agent and its runtime (root-owned, read-only) | Image |
-| `/opt/lucoa` | uv, rtk, PhoneDriver, rtk's Hermes plugin, PhoneDriver's skill | Image |
+| `/opt/lucoa` | uv, rtk, PhoneDriver, bw, rtk's Hermes plugin, PhoneDriver's skill | Image |
 
 Home/config/state/runtime directories are private (`0700`). Installed tools stay
 outside persistent mounts so an old home volume does not hide image upgrades.
@@ -240,7 +241,7 @@ URL (see [docs/hermes.md](docs/hermes.md#behind-a-reverse-proxy)).
 
 ## Documentation
 
-- [docs/hermes.md](docs/hermes.md): Hermes dashboard and gateway, sign-in, the runtime, no browser, the rtk plugin, phone control (PhoneDriver), updates
+- [docs/hermes.md](docs/hermes.md): Hermes dashboard and gateway, sign-in, the runtime, no browser, the rtk plugin, phone control (PhoneDriver), Bitwarden CLI, updates
 - [docs/python.md](docs/python.md): Python with uv, for Hermes's commands
 - [docs/operations.md](docs/operations.md): upgrades, backups, maintenance, security boundary
 - [docs/build-and-ci.md](docs/build-and-ci.md): local builds, pins, CI and publishing

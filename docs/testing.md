@@ -22,6 +22,7 @@ the following:
   and that the Hermes home holds no copy of it;
 - that no browser is present;
 - rtk's Hermes plugin: how it is placed, edited, deleted, and updated in the home, and its hook rewriting a `terminal` command;
+- bw: its version offline on Hermes's Node.js (the npm package, no source maps, no second Node), its license, and `bw status` writing its data to the home rather than the image, and Hermes's vault detecting it;
 - PhoneDriver: its skill's seeding, its MCP server answering `initialize`, `tools/list` and `devices` over stdio, and adb's server listening on loopback only (no phone attached);
 - that removed components are absent: SSH, SFTP, Claude Code, Pi Pocket, the `pi` command, donsetch, fnm, Ovis, herdr-core, Bun, podman-remote, and the official image's s6, docker-cli and compilers;
 - that an old `LUCOA_SSH_*` setting is ignored with a warning;
