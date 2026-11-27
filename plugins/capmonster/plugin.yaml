@@ -1,0 +1,18 @@
+name: capmonster
+label: CapMonster
+kind: standalone
+version: 1.0.0
+author: lucoa
+description: >
+  Solves captchas on the Camofox page with CapMonster Cloud (a paid service): reCAPTCHA v2/v3
+  (and Enterprise), Cloudflare Turnstile, and image-to-text. Provides the browser_solve_captcha
+  tool (toolset capmonster), which finds the captcha on the page browser_navigate opened, has
+  CapMonster solve it and puts the answer into the page; plus `hermes capmonster setup|status`.
+  CapMonster has no hCaptcha solver. The API key stays in .env and never reaches the model.
+provides_tools:
+  - browser_solve_captcha
+requires_env:
+  - name: CAPMONSTER_API_KEY
+    description: "CapMonster Cloud API key (dashboard: https://capmonster.cloud). Save it with: hermes capmonster setup"
+    url: "https://capmonster.cloud"
+    password: true

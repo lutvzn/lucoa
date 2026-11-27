@@ -27,7 +27,10 @@ Browser → Hermes dashboard (port 8787) → lucoa → Hermes Agent
   the Bitwarden CLI, `bw` ([Bitwarden](docs/hermes.md#bitwarden-cli-bw));
   and local speech to text for voice messages, `lucoa-stt` with Parakeet
   ([speech to text](docs/hermes.md#speech-to-text-parakeet); off until you
-  configure it, and its model downloads on first use).
+  configure it, and its model downloads on first use); and a captcha solver
+  plugin for a remote Camofox browser that uses your CapMonster Cloud account
+  ([captcha solving](docs/hermes.md#captcha-solving-capmonster); off until you
+  turn it on).
   There is no browser, so Hermes's browser tools are
   unavailable unless you connect a remote one. See
   [docs/hermes.md](docs/hermes.md).
@@ -217,7 +220,7 @@ host can still open a shell with `podman exec -it lucoa /bin/bash`.
 | `/workspace` | Projects and working files | Workspace volume |
 | `/tmp/lucoa-runtime` | Private runtime files | Ephemeral |
 | `/opt/hermes` | Hermes Agent and its runtime (root-owned, read-only) | Image |
-| `/opt/lucoa` | uv, rtk, PhoneDriver, bw, gh, tea, parakeet-cli and lucoa-stt, rtk's Hermes plugin, PhoneDriver's skill | Image |
+| `/opt/lucoa` | uv, rtk, PhoneDriver, bw, gh, tea, parakeet-cli and lucoa-stt, rtk's Hermes plugin, the capmonster plugin, PhoneDriver's skill | Image |
 
 Home/config/state/runtime directories are private (`0700`). Installed tools stay
 outside persistent mounts so an old home volume does not hide image upgrades.

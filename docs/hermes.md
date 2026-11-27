@@ -468,6 +468,64 @@ would install about 354 MB of Python packages into `~/.hermes/installs` on
 first use. Hermes has no transcription tool of its own for the agent, so
 scripts and plugins call `lucoa-stt` directly.
 
+## Captcha solving (CapMonster)
+
+lucoa's own Hermes plugin, `capmonster` (source in `plugins/capmonster`),
+solves captchas on the page a remote Camofox browser has open, using your
+[CapMonster Cloud](https://capmonster.cloud) account. It is a paid service
+billed per solve (see CapMonster's price list); unsolved tasks are not
+charged, and the tool reports each solve's cost. It provides one tool,
+`browser_solve_captcha` (toolset `capmonster`):
+
+1. It reads the captcha from the tab `browser_navigate` opened for the task,
+   through Hermes's browser page backend (the path `browser_vault` uses). It
+   looks for reCAPTCHA v2 (checkbox and invisible), v3, their Enterprise
+   variants, Cloudflare Turnstile, or, with `kind: image` and a CSS selector,
+   a text-in-image captcha.
+2. It sends the site key and page URL to CapMonster and waits for the answer,
+   up to 3 minutes (80 seconds for Turnstile).
+3. It puts the token into the page's response fields and calls the widget's
+   callback. It does not submit the form: Hermes clicks the button itself
+   within about a minute, before the token expires.
+
+**Not supported:**
+
+- hCaptcha: CapMonster Cloud has no hCaptcha solver.
+- Cloudflare's full-page "checking your browser" challenge: it needs a
+  proxy-bound `cf_clearance` solve.
+- Widgets inside iframes: the tool reads only the page's main frame. For a
+  widget drawn by script, Hermes can pass `kind` and `site_key`.
+
+**Cost guard.** `detect_only: true` reports what is on the page without
+calling CapMonster. A task may solve at most 6 captchas
+(`plugins.entries.capmonster.settings.max_solves_per_task` in `config.yaml`).
+The tool's description tells the model not to retry more than once.
+
+**The key.**
+
+- It lives in `~/.hermes/.env` as `CAPMONSTER_API_KEY`, never in the image or
+  in `config.yaml`. The tool reads it only when it calls CapMonster, and no
+  tool result contains it.
+- The plugin keeps `plugins.entries.capmonster.settings.api_key_env:
+  CAPMONSTER_API_KEY` in `config.yaml`. Hermes treats a `*_key_env` field as
+  naming a credential and strips that variable from terminal commands; without
+  the field, Hermes would pass the key to every command.
+- The token itself goes only into the page; `inject: false` returns it
+  instead.
+
+**Setup.** `seed-plugins.sh` places the plugin in `~/.hermes/plugins/capmonster`
+under the same rules as the rtk plugin (checksum file
+`~/.local/state/lucoa/capmonster.sha256`). It stays off until you turn it on:
+
+```sh
+podman exec -it lucoa hermes capmonster setup     # prompts for the key (not echoed), checks it, saves it
+podman exec lucoa hermes plugins enable capmonster
+podman exec lucoa hermes capmonster status        # key set, withheld from terminal commands, balance
+```
+
+Then add `capmonster` to the `platform_toolsets` lists in `config.yaml` that
+have `camofox` (for example `cli` and `matrix`), and restart the container.
+
 ## Not verified
 
 - real provider sign-ins and a model turn
@@ -476,4 +534,5 @@ scripts and plugins call `lucoa-stt` directly.
 - the rtk plugin rewriting a live agent command
 - PhoneDriver driving a real phone from a Hermes turn, and its payment guard through Hermes's approval prompt
 - bw signing in to a real server, and Hermes's vault unlocking and listing Bitwarden logins
+- a paid CapMonster solve accepted by a real site (detection and token injection were checked on public demo pages; API calls only with an invalid key)
 - arm64

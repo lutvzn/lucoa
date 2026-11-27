@@ -13,3 +13,6 @@
 !scripts/supervise.sh
 !scripts/dashboard-auth.sh
 !scripts/seed-plugins.sh
+!plugins/
+!plugins/capmonster/
+plugins/**/__pycache__

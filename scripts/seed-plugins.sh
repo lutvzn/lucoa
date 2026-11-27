@@ -8,6 +8,11 @@
 #     `rtk init --agent hermes`), into $HERMES_HOME/plugins. It is never enabled
 #     here: Hermes plugins are opt-in, so the owner turns it on with
 #     `hermes plugins enable rtk-rewrite`.
+#   - lucoa's capmonster plugin (plugins/capmonster in the repository): the
+#     browser_solve_captcha tool, which solves captchas on the Camofox page
+#     with the owner's CapMonster Cloud account. Also off until
+#     `hermes plugins enable capmonster`; the key is set with
+#     `hermes capmonster setup`.
 #   - PhoneDriver's agent instructions (`phonedriver skill`) as the Hermes skill
 #     $HERMES_HOME/skills/phonedriver. Its tools come from the phonedriver MCP
 #     server, which the owner adds (docs/hermes.md#phone-control-phonedriver).
@@ -73,5 +78,6 @@ seed() {
 }
 
 seed plugins rtk-rewrite || warn 'rtk-rewrite not placed'
+seed plugins capmonster || warn 'capmonster not placed'
 seed skills phonedriver || warn 'phonedriver skill not placed'
 exit 0

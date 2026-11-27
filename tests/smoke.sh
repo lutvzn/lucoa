@@ -163,6 +163,35 @@ module._pre_tool_call(tool_name="read_file", args=other)
 assert other["command"] == "git status", other
 EOF
 '
+# The capmonster plugin: placed off; once enabled it loads, records the key
+# pointer that withholds CAPMONSTER_API_KEY from terminal commands, offers its
+# tool only with a key, and needs an open page. No network: nothing reaches
+# CapMonster.
+run --network=none "$image" sh -eu -c '
+    export HERMES_HOME=/tmp/seed-home XDG_STATE_HOME=/tmp/seed-state
+    /usr/local/lib/lucoa/seed-plugins.sh 2>/tmp/seed.log
+    grep -q "off until the owner runs: hermes plugins enable capmonster" /tmp/seed.log
+    test -f "$HERMES_HOME/plugins/capmonster/plugin.yaml"; test ! -e "$HERMES_HOME/config.yaml"
+    hermes plugins enable capmonster >/dev/null 2>&1
+    if hermes capmonster status >/tmp/status 2>&1; then exit 1; fi
+    grep -q "CAPMONSTER_API_KEY: not set" /tmp/status; grep -q "terminal commands: yes" /tmp/status
+    cd /tmp && /opt/hermes/.venv/bin/python - <<"PY"
+import json, os, sys
+sys.path.insert(0, "/opt/hermes")
+from hermes_cli.plugins import get_plugin_manager
+get_plugin_manager().discover_and_load()
+from tools.registry import registry
+from tools.environments.local import _sanitize_subprocess_env
+entry = registry.get_entry("browser_solve_captcha")
+assert entry is not None and entry.toolset == "capmonster"
+assert entry.check_fn() is False
+os.environ["CAPMONSTER_API_KEY"] = "smoke-test-key"
+assert entry.check_fn() is True
+assert "CAPMONSTER_API_KEY" not in _sanitize_subprocess_env(dict(os.environ))
+result = json.loads(entry.handler({}, task_id="smoke"))
+assert result["success"] is False and "browser_navigate" in result["error"], result
+PY
+'
 # PhoneDriver: its skill's seeding rules; its MCP server answers over stdio and
 # lists its tools; its daemon starts adb's server on loopback only. No phone is
 # attached here, so devices is empty.
@@ -375,5 +404,5 @@ if [ -n "${LUCOA_TEST_STT_MODEL_DIR:-}" ] && [ -n "${LUCOA_TEST_STT_CLIP:-}" ]; 
     echo 'PASS: lucoa-stt transcribed the sample clip'
 fi
 
-echo 'PASS: non-root tools, official-style Hermes build (pinned commit, sealed root-owned /opt/hermes, no .git, Debian trixie), no browser, rtk Hermes plugin seeding and rewrite, PhoneDriver (skill seeding, MCP over stdio, adb on loopback), bw (offline, data in the home, detected by the Hermes vault), gh and tea, parakeet-cli and lucoa-stt (offline), ip/ss/dig/sqlite3/rsync/pdftotext offline, no gnupg agents or file capabilities, dashboard sign-in (generated, private, persisted, refuses anonymous and wrong credentials), gateway, removed components (SSH, Pi, donsetch) absent, root refusal, hardened runtime, readiness, persistent mounts, graceful shutdown, exit 1 on a service exit, backup/restore'
+echo 'PASS: non-root tools, official-style Hermes build (pinned commit, sealed root-owned /opt/hermes, no .git, Debian trixie), no browser, rtk Hermes plugin seeding and rewrite, capmonster plugin (offline: seeding, load, key withheld from terminal commands), PhoneDriver (skill seeding, MCP over stdio, adb on loopback), bw (offline, data in the home, detected by the Hermes vault), gh and tea, parakeet-cli and lucoa-stt (offline), ip/ss/dig/sqlite3/rsync/pdftotext offline, no gnupg agents or file capabilities, dashboard sign-in (generated, private, persisted, refuses anonymous and wrong credentials), gateway, removed components (SSH, Pi, donsetch) absent, root refusal, hardened runtime, readiness, persistent mounts, graceful shutdown, exit 1 on a service exit, backup/restore'
 echo 'NOT TESTED: real provider credentials, a model turn, messaging platforms, LAN firewall rules, long soak, arm64'

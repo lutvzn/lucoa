@@ -179,6 +179,8 @@ COPY --from=lucoa-tools --chown=lutvzn:lutvzn /opt/lucoa /opt/lucoa
 COPY --from=bw --chown=lutvzn:lutvzn /opt/lucoa /opt/lucoa
 COPY --from=parakeet --chown=lutvzn:lutvzn /opt/lucoa /opt/lucoa
 COPY --chown=lutvzn:lutvzn scripts/lucoa-stt.sh /opt/lucoa/bin/lucoa-stt
+# lucoa's CapMonster captcha plugin; seed-plugins.sh places it, off until enabled.
+COPY --chown=lutvzn:lutvzn plugins/capmonster/ /opt/lucoa/plugins/capmonster/
 COPY --chown=lutvzn:lutvzn build/versions.env /opt/lucoa/versions.env
 COPY scripts/entrypoint.sh scripts/supervise.sh scripts/healthcheck.sh scripts/dashboard-auth.sh \
     scripts/seed-plugins.sh /usr/local/lib/lucoa/
