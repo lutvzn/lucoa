@@ -411,9 +411,67 @@ Hermes uses bw in two ways:
   purpose, and prefer a separate Bitwarden account or organization that holds
   only what Hermes should see. Lock again with `bw lock`.
 
+## Speech to text (Parakeet)
+
+The image includes `parakeet-cli` from whisper.cpp 1.9.5 (MIT, including its
+bundled ggml; license in `/opt/lucoa/share/whisper.cpp`), 2.5 MB, and a wrapper,
+`lucoa-stt`, that Hermes can use as its speech-to-text provider for voice
+messages. It runs NVIDIA's Parakeet TDT 0.6B v3 (CC-BY-4.0) in ggml-org's
+4-bit (`q4_0`) conversion. That model understands 25 European languages and
+detects the language itself.
+
+- **The model is not in the image.** It is 356 MB, so `lucoa-stt` downloads it
+  on first use into `~/.hermes/cache/parakeet` (home volume: it survives
+  restarts and image upgrades), from the Hugging Face commit pinned in
+  `build/versions.env`, and checks its SHA-256. A failed or partial download
+  is never used. Fetch it ahead of time (about 15 seconds on the deployment
+  host) so the first voice message does not wait:
+
+  ```sh
+  podman exec lucoa lucoa-stt --download
+  ```
+
+- **What the wrapper does.** `lucoa-stt FILE` converts any format FFmpeg reads
+  to 16 kHz mono, transcribes it, and prints the text. If that comes back
+  empty (it did on a noisy clip in testing), it retries once with noise
+  reduction, loudness normalization and a second of padding. It exits 1 with
+  a message when it finds no speech. `LUCOA_STT_THREADS` sets the threads
+  (default: the CPU count, at most 4).
+- **Speed and memory.** On the deployment host (Intel i3-8100T, 4 threads),
+  model loading included: a 4 to 5 second clip took 1.0 to 1.2 seconds and an
+  11 second one 2.3 seconds (5.2 seconds when the model was not yet in the
+  page cache). Whisper `base.en` in the same build took about 1.8 seconds on
+  the short clip, `small.en` about 6. A transcription peaked at about 820 MiB
+  of the container's memory, the model's page cache included; nothing stays
+  loaded between messages.
+- **CPU.** `parakeet-cli` is built for x86-64 with AVX2, FMA, F16C and BMI2
+  (Intel Haswell, AMD Excavator and later), not for the build machine only.
+
+To make it Hermes's speech-to-text provider, add this to
+`~/.hermes/config.yaml` (merge with an existing `stt:` block) and restart
+the container:
+
+```yaml
+stt:
+  enabled: true
+  provider: parakeet
+  providers:
+    parakeet:
+      type: command
+      command: "lucoa-stt {input_path}"
+      timeout: 600
+```
+
+`timeout` is an idle timeout in seconds; 600 leaves room for the first-use
+download. Hermes's built-in `local` provider (faster-whisper) is not used: it
+would install about 354 MB of Python packages into `~/.hermes/installs` on
+first use. Hermes has no transcription tool of its own for the agent, so
+scripts and plugins call `lucoa-stt` directly.
+
 ## Not verified
 
 - real provider sign-ins and a model turn
+- a voice message from a messaging platform transcribed through `lucoa-stt`
 - messaging platforms
 - the rtk plugin rewriting a live agent command
 - PhoneDriver driving a real phone from a Hermes turn, and its payment guard through Hermes's approval prompt

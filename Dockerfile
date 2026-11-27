@@ -50,6 +50,16 @@ RUN sh /tmp/lucoa-build/install-uv.sh && sh /tmp/lucoa-build/install-rtk.sh \
     && sh /tmp/lucoa-build/install-phonedriver.sh \
     && sh /tmp/lucoa-build/install-gh.sh && sh /tmp/lucoa-build/install-tea.sh
 
+# ---------- whisper.cpp's parakeet-cli, for lucoa-stt (see the script) ----------
+# cmake and the compilers stay in this stage; only the binary and licenses go on.
+FROM runtime-base AS parakeet
+RUN apt-get -o Acquire::Retries=3 update \
+    && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends cmake g++ make \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb
+COPY --chown=lutvzn:lutvzn build/versions.env build/install-parakeet.sh /tmp/lucoa-build/
+USER lutvzn
+RUN sh /tmp/lucoa-build/install-parakeet.sh
+
 # Debian's python3 bootstraps Hermes's pm in the build stages only.
 FROM runtime-base AS build-base
 RUN apt-get -o Acquire::Retries=3 update \
@@ -167,6 +177,8 @@ FROM runtime-base AS final
 COPY --from=hermes /opt/hermes /opt/hermes
 COPY --from=lucoa-tools --chown=lutvzn:lutvzn /opt/lucoa /opt/lucoa
 COPY --from=bw --chown=lutvzn:lutvzn /opt/lucoa /opt/lucoa
+COPY --from=parakeet --chown=lutvzn:lutvzn /opt/lucoa /opt/lucoa
+COPY --chown=lutvzn:lutvzn scripts/lucoa-stt.sh /opt/lucoa/bin/lucoa-stt
 COPY --chown=lutvzn:lutvzn build/versions.env /opt/lucoa/versions.env
 COPY scripts/entrypoint.sh scripts/supervise.sh scripts/healthcheck.sh scripts/dashboard-auth.sh \
     scripts/seed-plugins.sh /usr/local/lib/lucoa/
@@ -178,7 +190,7 @@ COPY --from=hermes /opt/hermes-links/ /usr/local/bin/
 # /opt/data is the official image's Hermes home. Data moved from it keeps
 # /opt/data paths (hook commands, scripts, skills, memories); the link sends
 # them to this image's Hermes home.
-RUN chmod 755 /usr/local/lib/lucoa/*.sh \
+RUN chmod 755 /usr/local/lib/lucoa/*.sh /opt/lucoa/bin/lucoa-stt \
     && for tool in hermes python3 node npm npx ffmpeg ffprobe rg; do test -x "/usr/local/bin/$tool"; done \
     && test ! -e /usr/bin/python3 \
     && ln -s /home/lutvzn/.hermes /opt/data

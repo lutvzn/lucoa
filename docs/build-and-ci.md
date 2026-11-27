@@ -38,8 +38,8 @@ suite still requires that no privilege-escalation tool is present.
 
 ### Keep pins current
 
-[`ci/bump-versions.mjs`](../ci/bump-versions.mjs) checks every pin (uv, rtk, PhoneDriver, bw, gh, tea, Hermes
-Agent, the base image digest, CI tools, and workflow action SHAs) and can
+[`ci/bump-versions.mjs`](../ci/bump-versions.mjs) checks every pin (uv, rtk, PhoneDriver, bw, gh, tea, whisper.cpp,
+the Parakeet model, Hermes Agent, the base image digest, CI tools, and workflow action SHAs) and can
 rewrite them with fresh checksums:
 
 ```sh
@@ -68,6 +68,7 @@ API rate limit.
 | Bitwarden CLI | `bw` 2026.10.1, the npm package `@bitwarden/cli` (Bitwarden's open-source build, published with SLSA provenance), run on Hermes's Node.js. `build/bw/package.json` pins it and `build/bw/package-lock.json` every dependency's integrity hash; the `bw` build stage runs `npm ci --ignore-scripts` with Hermes's npm into `/opt/lucoa/lib/bw` (about 69 MB, source maps removed). `BW_VERSION` and `LICENSE_GPL.txt` from the `cli-v` tag are pinned in `build/versions.env` (license in `/opt/lucoa/share/bw`); GPL-3.0. `ci/bump-versions.mjs` takes the age from npm's publish time and regenerates the lockfile with `npm install --package-lock-only --before=<cutoff>`, so dependencies follow the age rule too. Not the release binary (Node.js 22 bundled, 143 MB) or the `bw-bit-*` build (Bitwarden-licensed Secrets Manager) |
 | GitHub CLI | `gh` 2.104.0, static Go build, SHA-256 pinned in `build/versions.env`; MIT (LICENSE in `/opt/lucoa/share/gh`). `GH_TELEMETRY=0` and `GH_NO_UPDATE_NOTIFIER=1` are set in the image |
 | Gitea CLI | `tea` 0.16.0, static Go binary from `dl.gitea.com`, SHA-256 pinned in `build/versions.env` with its LICENSE from the tag on gitea.com (in `/opt/lucoa/share/tea`); MIT. `ci/bump-versions.mjs` reads gitea.com's releases API and dl.gitea.com's `.sha256` files |
+| Speech to text | `parakeet-cli` from whisper.cpp 1.9.5 (MIT), built from the tag's source archive (SHA-256 pinned in `build/versions.env`) in a throwaway `parakeet` stage with cmake and g++ (`build/install-parakeet.sh`): whisper.cpp and ggml linked statically, no OpenMP, x86-64 built for AVX2/FMA/F16C/BMI2 rather than `-march=native`; 2.5 MB, needing only libc, libm, libstdc++ and libgcc_s. `lucoa-stt` (`scripts/lucoa-stt.sh`) wraps it. The model, Parakeet TDT 0.6B v3 in ggml-org's q4_0 conversion (NVIDIA, CC-BY-4.0, 356 MB), is not in the image: its Hugging Face commit and SHA-256 are pinned in `build/versions.env` and `lucoa-stt` downloads it on first use. `ci/bump-versions.mjs` hashes the source archive itself and reads the model's SHA-256 from Hugging Face's LFS metadata |
 | adb | Debian trixie's `adb` package (34.0.5), unpinned like the other apt packages |
 | Extra CLI tools | Hermes's ripgrep as `rg`; Debian `git`, `openssh-client` (client only; no SSH server), `jq`, `less`, `procps`, `curl`, `unzip`, `xz-utils`, `iproute2` (`ip`, `ss`), `bind9-dnsutils` (`dig`, `nslookup`, `host`), `rsync` (no daemon runs), `sqlite3`, `poppler-utils` (`pdftotext` and the other poppler tools), and `gpg`, listed so poppler's `libgpgme` depends on it rather than pulling in the gnupg suite (gpg-agent, dirmngr, gpgsm, pinentry). Together about 41 MB in `/usr` |
 

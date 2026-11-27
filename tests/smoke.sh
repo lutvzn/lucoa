@@ -27,7 +27,7 @@ run --network=none "$image" sh -eu -c '
     test "$(id -u)" = 5997
     grep -q "^ID=debian$" /etc/os-release
     grep -q "^VERSION_CODENAME=trixie$" /etc/os-release
-    for tool in hermes git rg bash python3 node npm npx ffmpeg ffprobe uv uvx rtk phonedriver adb bw gh tea ip ss dig sqlite3 rsync pdftotext jq less ssh ps tar; do command -v "$tool" >/dev/null; done
+    for tool in hermes git rg bash python3 node npm npx ffmpeg ffprobe uv uvx rtk phonedriver adb bw gh tea parakeet-cli lucoa-stt flock ip ss dig sqlite3 rsync pdftotext jq less ssh ps tar; do command -v "$tool" >/dev/null; done
     printf "{\"ok\":true}" | jq -e .ok >/dev/null
     hermes --version | head -n 1 | grep -q "^Hermes Agent v$HERMES_VERSION "
     # Built like the official image: no .git, the commit is in the install stamp.
@@ -70,6 +70,16 @@ run --network=none "$image" sh -eu -c '
     test "$GH_TELEMETRY" = 0; test "$GH_NO_UPDATE_NOTIFIER" = 1
     tea --version | grep -q "Version: .*$TEA_VERSION"
     test -s /opt/lucoa/share/tea/LICENSE
+    # parakeet-cli runs on the libraries in the image; its model is not in the image.
+    # Offline, lucoa-stt fails cleanly on the download and leaves no partial file.
+    parakeet-cli --help >/dev/null 2>&1
+    test -s /opt/lucoa/share/whisper.cpp/LICENSE
+    lucoa-stt --help | grep -q "^lucoa-stt: transcribe speech"
+    ffmpeg -nostdin -loglevel error -f lavfi -i anullsrc=r=16000:cl=mono -t 1 /tmp/silence.wav
+    if lucoa-stt /tmp/silence.wav 2>/tmp/stt.err; then exit 1; fi
+    grep -q "model download failed" /tmp/stt.err
+    test -z "$(find "$HERMES_HOME/cache/parakeet" -type f ! -name .lock)"
+    test "$(stat -c %a "$HERMES_HOME/cache/parakeet")" = 700
     # Network and file tools work unprivileged offline.
     ip -o link show lo | grep -q "lo:"
     ss -ltn >/dev/null
@@ -354,5 +364,16 @@ run -v "$restored:/home/lutvzn:ro" "$image" sh -eu -c '
     test "$(stat -c %u:%a "$HERMES_HOME")" = 5997:700
     test -f "$HERMES_HOME/.env" || test -d "$HERMES_HOME/skills"
 '
-echo 'PASS: non-root tools, official-style Hermes build (pinned commit, sealed root-owned /opt/hermes, no .git, Debian trixie), no browser, rtk Hermes plugin seeding and rewrite, PhoneDriver (skill seeding, MCP over stdio, adb on loopback), bw (offline, data in the home, detected by the Hermes vault), gh and tea, ip/ss/dig/sqlite3/rsync/pdftotext offline, no gnupg agents or file capabilities, dashboard sign-in (generated, private, persisted, refuses anonymous and wrong credentials), gateway, removed components (SSH, Pi, donsetch) absent, root refusal, hardened runtime, readiness, persistent mounts, graceful shutdown, exit 1 on a service exit, backup/restore'
+# Optional real transcription: LUCOA_TEST_STT_MODEL_DIR is a directory holding a
+# copy of the downloaded model and its .sha256 (from ~/.hermes/cache/parakeet;
+# use a copy readable by all, since the mount relabels it), LUCOA_TEST_STT_CLIP
+# whisper.cpp's samples/jfk.wav from its source archive.
+if [ -n "${LUCOA_TEST_STT_MODEL_DIR:-}" ] && [ -n "${LUCOA_TEST_STT_CLIP:-}" ]; then
+    run --network=none -e LUCOA_STT_MODEL_DIR=/models -v "$LUCOA_TEST_STT_MODEL_DIR:/models:ro,Z" \
+        -v "$LUCOA_TEST_STT_CLIP:/clip:ro,Z" "$image" sh -eu -c 'lucoa-stt /clip' >"$tmp/stt.txt"
+    grep -qi "ask not what your country can do for you" "$tmp/stt.txt"
+    echo 'PASS: lucoa-stt transcribed the sample clip'
+fi
+
+echo 'PASS: non-root tools, official-style Hermes build (pinned commit, sealed root-owned /opt/hermes, no .git, Debian trixie), no browser, rtk Hermes plugin seeding and rewrite, PhoneDriver (skill seeding, MCP over stdio, adb on loopback), bw (offline, data in the home, detected by the Hermes vault), gh and tea, parakeet-cli and lucoa-stt (offline), ip/ss/dig/sqlite3/rsync/pdftotext offline, no gnupg agents or file capabilities, dashboard sign-in (generated, private, persisted, refuses anonymous and wrong credentials), gateway, removed components (SSH, Pi, donsetch) absent, root refusal, hardened runtime, readiness, persistent mounts, graceful shutdown, exit 1 on a service exit, backup/restore'
 echo 'NOT TESTED: real provider credentials, a model turn, messaging platforms, LAN firewall rules, long soak, arm64'

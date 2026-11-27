@@ -7,7 +7,8 @@
 //   node ci/bump-versions.mjs --min-age-days 7
 //   node ci/bump-versions.mjs --fail-on-updates   # exit 2 when updates exist
 //
-// Components: uv rtk phonedriver bw gh tea hermes base-image ci-tools actions
+// Components: uv rtk phonedriver bw gh tea whispercpp parakeet-model hermes
+// base-image ci-tools actions
 // Releases newer than --min-age-days (default 14) are skipped as a basic
 // supply-chain precaution. Nothing is built or tested here: after --write,
 // rebuild and run both smoke suites (ci/build.sh, ci/test.sh) before merging.
@@ -192,6 +193,38 @@ const components = {
       versions.set('TEA_ARM64_SHA256', await sha('arm64'));
       const license = await (await http(`https://gitea.com/gitea/tea/raw/tag/${release.tag_name}/LICENSE`)).arrayBuffer();
       versions.set('TEA_LICENSE_SHA256', createHash('sha256').update(Buffer.from(license)).digest('hex'));
+    });
+  },
+
+  // whisper.cpp: only parakeet-cli is built, from the tag's source archive,
+  // which has no release digest: the archive is hashed here.
+  async whispercpp() {
+    const release = await githubRelease('ggml-org/whisper.cpp');
+    const version = release.tag_name.replace(/^v/, '');
+    record('whisper.cpp', versions.get('WHISPERCPP_VERSION'), version, async () => {
+      const url = `https://github.com/ggml-org/whisper.cpp/archive/refs/tags/${release.tag_name}.tar.gz`;
+      const archive = await (await http(url)).arrayBuffer();
+      versions.set('WHISPERCPP_VERSION', version);
+      versions.set('WHISPERCPP_SHA256', createHash('sha256').update(Buffer.from(archive)).digest('hex'));
+    });
+  },
+
+  // Parakeet's model, which lucoa-stt downloads on first use: the newest commit
+  // of its Hugging Face repository that passes the age rule, and the file's
+  // SHA-256 from Hugging Face's LFS metadata. Commits that leave the file as it
+  // is (a README edit) are not taken.
+  async 'parakeet-model'() {
+    const repo = versions.get('PARAKEET_MODEL_REPO');
+    const file = versions.get('PARAKEET_MODEL_FILE');
+    const commits = await json(`https://huggingface.co/api/models/${repo}/commits/main`);
+    const commit = commits.find((c) => old(c.date));
+    if (!commit) throw new Error(`${repo}: no commit older than ${minAgeDays} days`);
+    const tree = await json(`https://huggingface.co/api/models/${repo}/tree/${commit.id}`);
+    const sha256 = tree.find((entry) => entry.path === file)?.lfs?.oid ?? '';
+    if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error(`${repo}@${commit.id}: no sha256 for ${file}`);
+    record('parakeet-model', versions.get('PARAKEET_MODEL_SHA256').slice(0, 12), sha256.slice(0, 12), () => {
+      versions.set('PARAKEET_MODEL_COMMIT', commit.id);
+      versions.set('PARAKEET_MODEL_SHA256', sha256);
     });
   },
 

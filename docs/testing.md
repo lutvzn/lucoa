@@ -24,6 +24,7 @@ the following:
 - rtk's Hermes plugin: how it is placed, edited, deleted, and updated in the home, and its hook rewriting a `terminal` command;
 - bw: its version offline on Hermes's Node.js (the npm package, no source maps, no second Node), its license, and `bw status` writing its data to the home rather than the image, and Hermes's vault detecting it;
 - gh and tea: their versions and licenses; `ip`, `ss`, `dig`, `sqlite3`, `rsync` and `pdftotext` working unprivileged and offline (pdftotext on a PDF the test writes); that no gnupg agent and no file capability is present;
+- parakeet-cli and lucoa-stt: parakeet-cli running on the libraries in the image, whisper.cpp's license, and lucoa-stt failing cleanly offline on the model download (no partial file, a private model directory); with `LUCOA_TEST_STT_MODEL_DIR` (a readable copy of the downloaded model) and `LUCOA_TEST_STT_CLIP` (whisper.cpp's `samples/jfk.wav`) set, a real transcription of that clip;
 - PhoneDriver: its skill's seeding, its MCP server answering `initialize`, `tools/list` and `devices` over stdio, and adb's server listening on loopback only (no phone attached);
 - that removed components are absent: SSH, SFTP, Claude Code, Pi Pocket, the `pi` command, donsetch, fnm, Ovis, herdr-core, Bun, podman-remote, and the official image's s6, docker-cli and compilers;
 - that an old `LUCOA_SSH_*` setting is ignored with a warning;
